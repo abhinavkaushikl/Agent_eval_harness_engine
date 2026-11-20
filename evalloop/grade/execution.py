@@ -62,11 +62,11 @@ filesystem by absolute path could still find the oracle. That is reward-hacking,
 read-isolation needs process separation, which is M3's (the sandbox docstring lists the same limit).
 M1 isolates the artifact's *environment*, not a determined adversary.
 
-EL-015 is not implemented, so the corpus numbers are arguments
---------------------------------------------------------------
-A1's ``float_tolerance`` (``1e-6``) and ``max_mutant_pass_rate`` (``5`` percent) live on the record
-(decision EL-015), which is unbuilt. So they are required arguments here, supplied by the caller
-from the record once EL-015 lands -- never a literal in this module (``CLAUDE.md`` §3). The 5% bar
+The corpus numbers come from A1's record (EL-015)
+------------------------------------------------
+A1's ``float_tolerance`` (``1e-6``) and ``max_mutant_pass_rate`` (``5`` percent) live in the record's
+``parameters``. :func:`a1_parameter` reads them; nothing here is a literal (``CLAUDE.md`` §3). They
+stay arguments of the grading functions, so a caller can pass the record it was handed. The 5% bar
 is cited where the mutation self-check reports against it.
 """
 
@@ -74,12 +74,14 @@ from __future__ import annotations
 
 import ast
 import json
+from functools import lru_cache
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from evalloop.grade.sandbox import run_sandboxed
+from evalloop.registry.loader import RECORDS_DIR, load_records
 from evalloop.grade.verdict import Limits, SandboxResult
 from evalloop.memory.case import (
     CaseKind,
@@ -111,6 +113,17 @@ RECORD_ID = "A1_execution_based"
 #: in logic -- the caller passes ``max_mutant_pass_rate`` (the record's value once EL-015 lands);
 #: this is only the text of the rule for the report.
 _A38_RULE = 'A:38: "If the mutant still passes more than 5% of the time, the fixtures aren\'t discriminating enough."'
+
+@lru_cache(maxsize=None)
+def a1_parameter(name: str) -> float:
+    """A numeric parameter of ``A1_execution_based`` from the shipped registry (EL-015)."""
+    for record in load_records(RECORDS_DIR):
+        if record.id == "A1_execution_based" and record.parameters and name in record.parameters:
+            value = record.parameters[name].value
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return float(value)
+    raise LookupError(f"A1_execution_based has no numeric parameter {name!r}")
+
 
 _MARKER = "##EVALLOOP-CASE## "
 _SUBJECT_DIR = "subject"
@@ -598,7 +611,7 @@ def mutation_self_check(
         report = grade_execution(
             artifact_id="mutant", artifact_source=mutant, import_name=import_name, oracle_id="mutation-check",
             oracle_source=oracle_source, oracle_confidence=OracleConfidence.high, oracle_hash="0" * 64,
-            run_id="mutation-check", sandbox_limits=sandbox_limits, float_tolerance=1e-6, seed=seed,
+            run_id="mutation-check", sandbox_limits=sandbox_limits, float_tolerance=a1_parameter("float_tolerance"), seed=seed,
             workdir_root=workdir_root,
         )
         if report.full_pass:  # the mutant slipped past every test: a bug the oracle cannot see

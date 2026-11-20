@@ -73,7 +73,7 @@ from pathlib import Path, PurePosixPath
 
 from evalloop._compat import StrEnum
 from evalloop.classify import Abstention, classify_file
-from evalloop.grade.execution import grade_execution
+from evalloop.grade.execution import a1_parameter, grade_execution
 from evalloop.grade import project_env
 from evalloop.grade.native import NativeRun, run_native
 from evalloop.grade.specs import SPEC_SUFFIX, SpecError, SpecResult, grade_spec_file
@@ -534,7 +534,7 @@ def _grade_one(
         oracle_hash=oracle_hash,
         run_id=run_id,
         sandbox_limits=limits,
-        float_tolerance=1e-6,
+        float_tolerance=a1_parameter("float_tolerance"),
         seed=seed,
         workdir_root=workdir_root,
         package_files=package.files if package is not None else None,
