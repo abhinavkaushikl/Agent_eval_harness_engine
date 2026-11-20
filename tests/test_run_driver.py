@@ -221,15 +221,16 @@ def test_a_module_inside_a_package_is_graded_by_its_dotted_import(tmp_path: Path
 
 
 def _env_dependent_repo(tmp_path: Path, body: str) -> Path:
-    """A test that reads a data file beside itself: present natively, absent in the sandbox."""
+    """A test that reads a binary file beside itself: present natively, absent in the sandbox (which
+    carries a project's text data files, not binary ones)."""
     repo = tmp_path / "repo"
     (repo / "tests").mkdir(parents=True)
     (repo / "scale.py").write_text(f"def scale(x, k):\n    {body}\n", encoding="utf-8")
-    (repo / "tests" / "factor.txt").write_text("3\n", encoding="utf-8")
+    (repo / "tests" / "factor.bin").write_bytes(b"\x00\x03")
     (repo / "tests" / "test_scale.py").write_text(
         "from pathlib import Path\nfrom scale import scale\n\n"
         "def test_uses_data_beside_it():\n"
-        "    k = int((Path(__file__).parent / 'factor.txt').read_text())\n"
+        "    k = (Path(__file__).parent / 'factor.bin').read_bytes()[1]\n"
         "    assert scale(2, k) == 6\n\n"
         "def test_plain():\n    assert scale(1, 4) == 4\n",
         encoding="utf-8",

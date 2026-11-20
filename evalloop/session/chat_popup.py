@@ -164,6 +164,12 @@ class ChatWindow:
                     "Installing the packages now (into EvalLoop's own environment), then I'll re-run the checks. "
                     "I'll do this for this project from now on." if isinstance(r, dict) and r.get("accepted")
                     else f"That didn't work: {r.get('message') if isinstance(r, dict) else r}"))
+        elif command.action is Action.accept:
+            self._async.run(self._client.accept_results, lambda r: self._say(
+                (f"Done. The current result of {r.get('accepted')} quer{'y' if r.get('accepted') == 1 else 'ies'} "
+                 "is now the original; I'll flag the next change against it."
+                 if r.get("accepted") else "No recorded results to replace yet; I record them the first time a query runs.")
+                if isinstance(r, dict) else f"Couldn't reach the session: {r}"))
         elif command.action is Action.permissions:
             self._on_permissions()
             self._say("Opened the Permissions view.")

@@ -413,6 +413,52 @@ def test_a_denied_db_is_never_opened_this_session(tmp_path: Path) -> None:
     assert _db_cards(session) == 0 and session.consent.pending() == ()
 
 
+def test_a_test_that_deletes_on_purpose_is_not_flagged_as_a_write(tmp_path: Path) -> None:
+    """A test issues writes to build fixtures and to prove the app refuses them: not a data-fetch path."""
+    _repo_with_db(tmp_path)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_queries.py").write_text(
+        'def test_refuses(conn):\n    conn.execute("DELETE FROM users")\n', encoding="utf-8")
+    session = _session(tmp_path)
+    session.tick()
+    session.decide(session.consent.pending()[0].key, Choice.allow_once)
+    session.tick()
+    checked = [c.artifact for run in session.state.runs if run.run_id == "spec:db" for c in run.cases]
+    assert checked and set(checked) == {"queries.py"}
+
+
+def test_an_engine_only_the_tests_create_is_not_asked_about(tmp_path: Path) -> None:
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_db.py").write_text(
+        "from sqlalchemy import create_engine\n\ndef test_x(tmp_path):\n"
+        "    engine = create_engine(f'sqlite:///{tmp_path}/t.db')\n", encoding="utf-8")
+    (tmp_path / "app.py").write_text(
+        "from sqlalchemy import create_engine\nengine = create_engine('postgresql://localhost/app')\n", encoding="utf-8")
+    found = discovered_requests(tmp_path, Caps())
+    assert found and all("tests/" not in r.found_at for r in found)
+
+
+def test_a_changed_sql_file_result_is_flagged_and_can_be_accepted(tmp_path: Path) -> None:
+    _repo_with_db(tmp_path)
+    conn = sqlite3.connect(tmp_path / "app.db")
+    conn.executemany("INSERT INTO users VALUES (?, ?)", [(1, "ada"), (2, "bob")])
+    conn.commit()
+    conn.close()
+    (tmp_path / "q.sql").write_text("SELECT name FROM users ORDER BY name", encoding="utf-8")
+    session = _session(tmp_path)
+    session.tick()
+    session.decide(session.consent.pending()[0].key, Choice.allow_once)
+    session.tick()
+    (tmp_path / "q.sql").write_text("SELECT name FROM users WHERE name = 'nobody'", encoding="utf-8")
+    session.tick()
+    latest = next(r for r in session.state.runs if r.run_id == "spec:db" and r.trigger == ("q.sql",))
+    assert latest.outcome == "problem" and "the result changed" in latest.cases[0].detail
+    assert session.accept_results() >= 1
+    session.tick()  # nothing changed on disk: accepting alone re-checks and records the new result
+    latest = next(r for r in session.state.runs if r.run_id == "spec:db" and r.trigger == ("q.sql",))
+    assert latest.outcome == "clean"
+
+
 def test_the_bot_answers_over_http_and_a_browser_cannot(tmp_path: Path) -> None:
     _repo_with_db(tmp_path)
     session = _session(tmp_path)

@@ -5,7 +5,11 @@ not functions you save, so they arrive instead as a small JSON **spec** dropped 
 folder — ``*.eval.json`` with a ``kind``:
 
 * ``sql``   — run generated queries against a SQLite database (a path you point at, or inline setup)
-              and compare result sets to a reference query (EL-311's execution-match grader);
+              and compare result sets to a reference query (EL-311's execution-match grader), or to
+              the rows it should return, written inline (``expected``) or in a CSV (``expected_csv``,
+              first line the header). ``generated_env`` names a ``.env`` variable, and ``generated_file``
+              a ``.sql`` file, to test the query the app really uses, so the spec never goes stale
+              when the query changes;
 * ``rag``   — recall@k over the passages each query actually retrieved, with a Wilson CI (EL-312);
 * ``agent`` — verify the real end state of a scratch database against checks, ignoring the agent's
               own claim (EL-314);
@@ -22,6 +26,7 @@ never a silent skip.
 
 from __future__ import annotations
 
+import csv
 import json
 import re
 import tempfile
@@ -41,7 +46,8 @@ from evalloop.grade.end_state import (
     verify_end_state,
 )
 from evalloop.grade.rag_recall import RecallQuery, measure_recall_at_k
-from evalloop.grade.sql_execution import Snapshot, build_snapshot, grade_sql
+from evalloop.grade.dbcheck import ENV_FILES, env_value
+from evalloop.grade.sql_execution import Snapshot, build_snapshot, grade_sql, grade_sql_rows
 from evalloop.grade.trajectory import (
     BehaviourCheck,
     MaxSteps,
@@ -130,6 +136,50 @@ def _open_sqlite(data: dict[str, object], base: Path) -> Snapshot:
     raise SpecError("sql spec needs 'sqlite' (a path to a live DB) or 'sqlite_setup' (inline SQL)")
 
 
+def _expected_rows(item: dict[str, object], base: Path, i: int) -> list[list[object]] | None:
+    """The rows a query should return: inline ``expected`` (a list of rows) or ``expected_csv``
+    (a CSV path relative to the spec, its first line the header). None when neither is given."""
+    if "expected" in item:
+        rows = item["expected"]
+        if not isinstance(rows, list) or not all(isinstance(r, list) for r in rows):
+            raise SpecError(f"sql query {i} 'expected' must be a list of rows, each a list of values")
+        return [list(r) for r in rows]
+    if "expected_csv" in item:
+        path = base / str(item["expected_csv"])
+        try:
+            with path.open(newline="", encoding="utf-8-sig") as handle:
+                table = [row for row in csv.reader(handle) if row]
+        except (OSError, UnicodeDecodeError, csv.Error) as exc:
+            raise SpecError(f"sql query {i}: cannot read expected_csv {path.name} ({exc})") from exc
+        return [list(r) for r in table[1:]]  # the first line is the header
+    return None
+
+
+def _generated(item: dict[str, object], base: Path, i: int) -> str:
+    """The query under test: written in the spec, or read from the project's ``.env``."""
+    if "generated" in item:
+        return str(item["generated"])
+    if "generated_file" in item:
+        path = base / str(item["generated_file"])
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise SpecError(f"sql query {i}: cannot read generated_file {path.name} ({exc})") from exc
+        query = text.strip().rstrip(";").strip()
+        if not query:
+            raise SpecError(f"sql query {i}: generated_file {path.name} is empty")
+        return query
+    if "generated_env" in item:
+        name = str(item["generated_env"])
+        configured = env_value(base, name)
+        if configured is None:
+            raise SpecError(
+                f"sql query {i}: {name} is not set to a SQL query in {' or '.join(ENV_FILES)} next to the spec"
+            )
+        return configured
+    raise SpecError(f"sql query {i} needs a 'generated' query, a 'generated_file' (.sql) or a 'generated_env' variable name")
+
+
 def _grade_sql_spec(data: dict[str, object], *, base: Path) -> SpecResult:
     queries = _require(data, "queries", "sql")
     if not isinstance(queries, list) or not queries:
@@ -138,14 +188,23 @@ def _grade_sql_spec(data: dict[str, object], *, base: Path) -> SpecResult:
     cases: list[SpecCase] = []
     try:
         for i, item in enumerate(queries):
-            if not isinstance(item, dict) or "generated" not in item:
-                raise SpecError(f"sql query {i} needs a 'generated' field")
-            grade = grade_sql(
-                str(item["generated"]),
-                snapshot=snapshot,
-                reference=str(item["reference"]) if item.get("reference") is not None else None,
-                question=str(item["question"]) if item.get("question") is not None else None,
-            )
+            if not isinstance(item, dict):
+                raise SpecError(f"sql query {i} must be an object")
+            generated = _generated(item, base, i)
+            expected = _expected_rows(item, base, i)
+            if expected is not None and item.get("reference") is not None:
+                raise SpecError(f"sql query {i}: give a 'reference' query or expected rows, not both")
+            if expected is not None:
+                ordered = item.get("ordered")
+                grade = grade_sql_rows(generated, snapshot=snapshot, expected=expected,
+                                       ordered=bool(ordered) if ordered is not None else None)
+            else:
+                grade = grade_sql(
+                    generated,
+                    snapshot=snapshot,
+                    reference=str(item["reference"]) if item.get("reference") is not None else None,
+                    question=str(item["question"]) if item.get("question") is not None else None,
+                )
             verdict, detail = grade.verdict.value, grade.detail
             reference = item.get("reference")
             if verdict == "passed" and reference is not None:

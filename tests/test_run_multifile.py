@@ -124,3 +124,63 @@ def test_a_broken_helper_is_reported_not_crashed_on(tmp_path: Path) -> None:
     result = check(_repo(tmp_path / "repo", files), store_dir=tmp_path / "store")
     assert result.outcome in (RunOutcome.undecided, RunOutcome.problem)
     assert result.cases and all(c.artifact_id == "pricing.py" for c in result.cases)
+
+
+# -- project data files, and edits to the tests alone --------------------------------------------
+
+DATA_APP = {
+    "app.py": "from pathlib import Path\n\n"
+              "def page():\n    return Path('templates/index.html').read_text().strip()\n",
+    "templates/index.html": "<h1>hello</h1>\n",
+    "seed.sql": "SELECT 1;\n",
+    "tests/test_app.py": "from pathlib import Path\nfrom app import page\n\n"
+                         "def test_page_reads_its_template():\n    assert page() == '<h1>hello</h1>'\n\n"
+                         "def test_the_seed_script_beside_the_repo_root():\n"
+                         "    assert (Path(__file__).parents[1] / 'seed.sql').read_text() == 'SELECT 1;\\n'\n",
+}
+
+
+def test_templates_and_sql_scripts_reach_the_sandbox(tmp_path: Path) -> None:
+    """A template read from the working directory and a seed script read relative to the test file."""
+    result = check(_repo(tmp_path / "repo", DATA_APP), store_dir=tmp_path / "store")
+    verdicts = {c.case_id: c.verdict for c in result.cases}
+    assert result.outcome is RunOutcome.clean, [(c.case_id, c.verdict, c.inconclusive_reason) for c in result.cases]
+    assert verdicts == {"app.py::test_page_reads_its_template": Verdict.passed,
+                        "app.py::test_the_seed_script_beside_the_repo_root": Verdict.passed}
+
+
+def test_editing_a_template_regrades(tmp_path: Path) -> None:
+    repo = _repo(tmp_path / "repo", DATA_APP)
+    assert check(repo, store_dir=tmp_path / "store").outcome is RunOutcome.clean
+    (repo / "templates" / "index.html").write_text("<h1>bye</h1>\n", encoding="utf-8")
+    again = check(repo, store_dir=tmp_path / "store")
+    assert again.outcome is RunOutcome.problem
+    assert all(c.reused_from is None for c in again.cases)
+
+
+def test_editing_only_the_test_regrades_instead_of_saying_unchanged(tmp_path: Path) -> None:
+    """The bug: a run id built from the code alone kept the old test's verdicts after the test was fixed."""
+    repo = _repo(tmp_path / "repo", {**LAYOUTS["siblings"],
+                                     "tests/test_pricing.py": TEST_TOTAL.replace("== 110", "== 999")})
+    assert check(repo, store_dir=tmp_path / "store").outcome is RunOutcome.problem
+    (repo / "tests" / "test_pricing.py").write_text(TEST_TOTAL, encoding="utf-8")
+    fixed = check(repo, store_dir=tmp_path / "store")
+    assert fixed.outcome is RunOutcome.clean
+    assert not any("repository unchanged" in s for s in fixed.skipped)
+
+
+def test_secrets_and_dotfiles_never_enter_the_sandbox(tmp_path: Path) -> None:
+    repo = _repo(tmp_path / "repo", {**DATA_APP, ".env": "DATABASE_URL=postgres://u:hunter2@h/db\n",
+                                     "server.key": "-----BEGIN-----\n", "secrets.json": "{}\n",
+                                     "data.db": "not really\n", "README.md": "# hi\n"})
+    tests, data = driver._project_files(repo)
+    assert set(tests) == {"tests/test_app.py"}
+    assert set(data) == {"templates/index.html", "seed.sql"}
+
+
+def test_a_store_inside_the_repo_does_not_change_the_run_id(tmp_path: Path) -> None:
+    repo = _repo(tmp_path / "repo", DATA_APP)
+    first = check(repo, store_dir=repo / "store")
+    second = check(repo, store_dir=repo / "store")
+    assert first.run_id == second.run_id
+    assert any("repository unchanged" in s for s in second.skipped)

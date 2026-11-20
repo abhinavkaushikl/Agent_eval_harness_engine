@@ -90,6 +90,19 @@ def _build_parser() -> argparse.ArgumentParser:
     crevoke.add_argument("--all", action="store_true", help="forget every remembered approval")
     crevoke.add_argument("--path", default=".", help="the repository (default: .)")
 
+    sql = sub.add_parser("sql", help="check a project's SQL against its database, read-only, and manage original results")
+    sql_sub = sql.add_subparsers(dest="action", required=True)
+    scheck = sql_sub.add_parser(
+        "check",
+        help="run every query in the app's .py files, its .env and its .sql files against the database, read-only; "
+        "naming the project here is the approval the bot would otherwise ask for",
+    )
+    scheck.add_argument("path", nargs="?", default=".", help="the project (default: .)")
+    scheck.add_argument("--sqlite", default=None, help="the SQLite file to check against (default: the first one in the project)")
+    saccept = sql_sub.add_parser("accept", help="the current results are right: make them the original results")
+    saccept.add_argument("path", nargs="?", default=".", help="the project (default: .)")
+    saccept.add_argument("keys", nargs="*", help="only these queries, as `sql check` names them (default: all)")
+
     bot = sub.add_parser("bot", help="open the floating desktop bot, connected to a running `start` session")
     bot.add_argument("--host", default="127.0.0.1", help="host the session dashboard is served on")
     bot.add_argument("--port", type=int, default=7420, help="port the session dashboard is served on")
@@ -149,6 +162,50 @@ def _consents(args: argparse.Namespace) -> int:
         store.remove(r.tool, r.endpoint)
     sys.stdout.write(f"  forgot {args.endpoint}; a running session stops using it on its next tick\n")
     return 0
+
+
+def _sql(args: argparse.Namespace) -> int:
+    """`evalloop sql check|accept`: the session's SQL check, run once from the command line.
+
+    The same files the session checks (the app's ``.py`` files and standalone ``.sql`` queries, never
+    the test suite) against a read-only snapshot, each compared with its original result. Exit codes
+    match ``check``: 0 clean, 1 a problem found, 2 nothing could be checked.
+    """
+    from pathlib import Path
+
+    from evalloop.grade.dbcheck import check_file, check_sql_file, find_sqlite
+    from evalloop.grade.sql_baseline import SqlBaselines
+    from evalloop.run import is_test_file
+    from evalloop.session.poller import snapshot
+
+    root = Path(args.path)
+    results = SqlBaselines(root)
+    if args.action == "accept":
+        count = results.accept(args.keys or None)
+        sys.stdout.write(
+            f"  {count} original result{'s' if count != 1 else ''} replaced; the next check records the current ones\n"
+            if count else "  no recorded results to replace (they are recorded the first time a query runs)\n"
+        )
+        return 0 if count or not args.keys else 1
+    db = Path(args.sqlite) if args.sqlite else find_sqlite(root)
+    if db is None or not db.is_file():
+        sys.stdout.write(f"EvalLoop sql: no SQLite database {'at ' + str(db) if db else 'in ' + str(root)}; nothing to check against\n")
+        return 2
+    sys.stdout.write(f"EvalLoop sql: {root} against {db} (read-only)\n")
+    checked = failed = 0
+    for rel in sorted(f for f in snapshot(root) if f.endswith((".py", ".sql")) and not is_test_file(f)):
+        path = root / rel
+        cases = (check_sql_file(path, db, root=root, baselines=results) if rel.endswith(".sql")
+                 else check_file(path, db, root=root, baselines=results))
+        for case in cases:
+            checked += 1
+            failed += case.verdict == "failed"
+            sys.stdout.write(f"  {case.verdict.upper():<7} {rel}  {case.name}\n          {case.category}: {case.detail}\n")
+    if not checked:
+        sys.stdout.write("  no SQL found in the app's code, .env or .sql files\n")
+        return 2
+    sys.stdout.write(f"  {checked} quer{'y' if checked == 1 else 'ies'} checked, {failed} with a problem\n")
+    return 1 if failed else 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -260,6 +317,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "consents":
         return _consents(args)
+    if args.command == "sql":
+        return _sql(args)
     if args.command == "bot":
         from evalloop.session.overlay import run_overlay
 

@@ -287,3 +287,10 @@ def test_untested_reads_both_wordings_of_the_note() -> None:
     run = {"notes": ["app.py::home: no oracle available for app.py::home: the repository has no test_*.py file",
                      "app.py::load_data: no test oracle", "nothing could be graded: no applicable technique"]}
     assert untested(run) == ["home", "load_data"]
+
+
+def test_accept_results_is_understood() -> None:
+    from evalloop.session.chat import Action, interpret
+
+    for said in ("accept results", "Accept the new results", "the new result is right", "accept"):
+        assert interpret(said).action is Action.accept, said

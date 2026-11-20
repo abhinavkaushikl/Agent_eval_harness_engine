@@ -77,6 +77,7 @@ import json
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 from evalloop.grade.sandbox import run_sandboxed
 from evalloop.grade.verdict import Limits, SandboxResult
@@ -113,8 +114,12 @@ _A38_RULE = 'A:38: "If the mutant still passes more than 5% of the time, the fix
 
 _MARKER = "##EVALLOOP-CASE## "
 _SUBJECT_DIR = "subject"
-_ORACLE_FILE = "oracle/test_oracle.py"
-_ORACLE_CONFTEST = "oracle/conftest.py"
+_ORACLE_DIR = "oracle"
+_ORACLE_FILE = f"{_ORACLE_DIR}/test_oracle.py"
+_ORACLE_CONFTEST = f"{_ORACLE_DIR}/conftest.py"
+#: Files that configure pytest itself: copied for the code to read, never beside the oracle, where
+#: pytest would pick them up as its rootdir config.
+_PYTEST_CONFIG = frozenset({"pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini", "conftest.py"})
 
 # Injected into the sandbox. A pytest plugin that prints one JSON line per test, so per-case
 # verdicts travel out on stdout (the sandbox discards the workdir, so a results file would be lost).
@@ -327,6 +332,8 @@ def _run_oracle(
     workdir_root: str | None,
     package_files: Mapping[str, str] | None = None,
     python: str | None = None,
+    data_files: Mapping[str, str] | None = None,
+    oracle_rel: str | None = None,
 ) -> tuple[list[dict[str, str]], SandboxResult]:
     """Run the oracle against the artifact in the sandbox. Returns the parsed case lines and the result.
 
@@ -342,18 +349,38 @@ def _run_oracle(
 
     ``python`` is the interpreter to run pytest with: the project's own environment, or the one
     EvalLoop built for it (:mod:`evalloop.grade.project_env`); ``None`` is EvalLoop's own.
+
+    ``data_files`` are the project's non-Python files (templates, SQL scripts, JSON fixtures) at
+    their repository-relative paths. They are laid out twice, so both ways a project finds its files
+    work: under ``subject/`` (the working directory, for ``Jinja2Templates(directory="templates")``)
+    and under ``oracle/`` (for a test's ``Path(__file__).parents[1] / "seed.sql"``). Test-side data
+    (under ``tests/``) goes only to ``oracle/``, and pytest config files only to ``subject/``, so the
+    project's ``addopts`` never reshape the run. With ``oracle_rel`` (the test's path in the repo)
+    the test is placed at ``oracle/<oracle_rel>`` so those relative paths resolve as they do at home.
     """
     if package_files is not None:
         files = {f"{_SUBJECT_DIR}/{rel}": text for rel, text in package_files.items()}
     else:
         files = {f"{_SUBJECT_DIR}/{import_name}.py": artifact_source}
-    files[_ORACLE_FILE] = oracle_source
-    files[_ORACLE_CONFTEST] = _CONFTEST
+    oracle_file, conftest_file = _ORACLE_FILE, _ORACLE_CONFTEST
+    if data_files:
+        for rel, text in sorted(data_files.items()):
+            path = PurePosixPath(rel)
+            if not any(part in ("tests", "test") for part in path.parts[:-1]):
+                files.setdefault(f"{_SUBJECT_DIR}/{rel}", text)
+            if path.name not in _PYTEST_CONFIG:
+                files[f"{_ORACLE_DIR}/{rel}"] = text
+        placed = PurePosixPath(oracle_rel) if oracle_rel else None
+        if placed is not None and placed.suffix == ".py" and ".." not in placed.parts and not placed.is_absolute():
+            oracle_file = f"{_ORACLE_DIR}/{placed.as_posix()}"
+            conftest_file = f"{_ORACLE_DIR}/{placed.parent.as_posix()}/conftest.py".replace("/./", "/")
+    files[oracle_file] = oracle_source
+    files[conftest_file] = _CONFTEST
     # --import-mode=importlib stops pytest from putting the oracle's directory on sys.path, so the
     # artifact cannot ``import`` the oracle module; the artifact is importable only via PYTHONPATH.
     command = [
         python or sys.executable, "-m", "pytest", "-p", "no:cacheprovider",
-        "--import-mode=importlib", "-q", f"../{_ORACLE_FILE}",
+        "--import-mode=importlib", "-q", f"../{oracle_file}",
     ]
     result = run_sandboxed(
         command,
@@ -364,7 +391,19 @@ def _run_oracle(
         env_extra={"PYTHONPATH": "."},
         cwd_subdir=_SUBJECT_DIR,
     )
-    return _parse_case_lines(result.stdout), result
+    entries = _parse_case_lines(result.stdout)
+    if oracle_file != _ORACLE_FILE:
+        entries = [_renamed(entry, oracle_file) for entry in entries]
+    return entries, result
+
+
+def _renamed(entry: dict[str, str], oracle_file: str) -> dict[str, str]:
+    """Report a test placed at its repo path under the fixed oracle name, so case ids stay stable."""
+    node = entry.get("nodeid", "")
+    file_part, sep, rest = node.partition("::")
+    if sep and file_part and oracle_file.endswith(file_part):
+        return {**entry, "nodeid": f"{_ORACLE_FILE}::{rest}"}
+    return entry
 
 
 def grade_execution(
@@ -384,6 +423,8 @@ def grade_execution(
     workdir_root: str | None = None,
     package_files: Mapping[str, str] | None = None,
     python: str | None = None,
+    data_files: Mapping[str, str] | None = None,
+    oracle_rel: str | None = None,
 ) -> GradeReport:
     """Grade ``artifact_source`` against the harvested ``oracle_source`` by running it (never reading it).
 
@@ -411,7 +452,8 @@ def grade_execution(
         return GradeReport(artifact_id, oracle_id, (case,), confidence)
 
     entries, result = _run_oracle(
-        artifact_source, import_name, oracle_source, sandbox_limits, seed, workdir_root, package_files, python
+        artifact_source, import_name, oracle_source, sandbox_limits, seed, workdir_root, package_files, python,
+        data_files, oracle_rel,
     )
     sandbox_outcome = result.classify()
     per_case_duration = result.duration_seconds / max(len(entries), 1)

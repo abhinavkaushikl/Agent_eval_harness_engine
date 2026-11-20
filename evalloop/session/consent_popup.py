@@ -78,6 +78,9 @@ class BotClient:
     def pause(self) -> Json:
         return self._post("/pause", {})
 
+    def accept_results(self) -> Json:
+        return self._post("/results/accept", {})
+
     def set_avatar(self, avatar: Json) -> Json:
         return self._post("/avatar", {"avatar": avatar})
 

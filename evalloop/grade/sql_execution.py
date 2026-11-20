@@ -19,7 +19,13 @@ What a grade means here
    has an ``ORDER BY`` — then order is part of the answer and the comparison is ordered. Reordered
    joins and renamed aliases that return the same rows therefore PASS: equivalent-but-different is
    not wrong.
-3. **No reference query?** The query must parse, execute, be schema-grounded, return a non-empty and
+3. **Expected rows instead of a reference query.** When the right answer is easier to write down
+   than to query (a hand-checked CSV of the rows), :func:`grade_sql_rows` compares the generated
+   query's rows with those rows, by the same multiset/ordered rule. CSV cells are text, so both sides
+   are normalised before comparing: a number in either form (``3``, ``3.0``, ``"3"``) is compared as
+   a number to 12 significant digits (the precision a CSV export keeps), and an empty cell equals
+   ``NULL``, since CSV cannot tell them apart.
+4. **No reference at all?** The query must parse, execute, be schema-grounded, return a non-empty and
    type-consistent result, and only then a CROSS-FAMILY judge rules on question-vs-rows — as the
    **lowest** rung, never the only one. With no judge available (M4), the case is ``inconclusive``
    with that reason, never a bare pass.
@@ -53,6 +59,9 @@ __all__ = [
     "SqlExecutionSummary",
     "Snapshot",
     "SqlJudge",
+    "grade_sql_rows",
+    "compare_rows",
+    "has_order_by",
     "build_snapshot",
     "grade_sql",
     "summarize",
@@ -168,10 +177,87 @@ def _has_order_by(sql: str) -> bool:
     return bool(_ORDER_BY.search(_STRING.sub(" ", sql)))
 
 
+def has_order_by(sql: str) -> bool:
+    """Whether a query's row order is part of its answer (it has an ``ORDER BY`` outside strings)."""
+    return _has_order_by(sql)
+
+
 def _result_sets_equal(generated: list[tuple[object, ...]], reference: list[tuple[object, ...]], ordered: bool) -> bool:
     if ordered:
         return generated == reference
     return Counter(generated) == Counter(reference)
+
+
+_NUMBER = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
+
+
+def _normal_cell(value: object) -> object:
+    """One cell as it compares against a CSV: numbers as numbers (12 significant digits), '' as NULL.
+
+    A BLOB compares by its bytes (shown as hex), never as the text ``b'...'``.
+    """
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return ("b", bytes(value).hex())
+    if isinstance(value, (int, float)):
+        return ("n", f"{float(value):.12g}")
+    if isinstance(value, str):
+        text = value.strip()
+        if _NUMBER.match(text):
+            return ("n", f"{float(text):.12g}")
+        return ("s", text)
+    return ("s", str(value))
+
+
+def _show(row: tuple[object, ...]) -> str:
+    return "(" + ", ".join("NULL" if c is None else (c[1] if isinstance(c, tuple) else str(c)) for c in row) + ")"
+
+
+def compare_rows(got_rows: Sequence[Sequence[object]], want_rows: Sequence[Sequence[object]], ordered: bool) -> tuple[bool, str]:
+    """Whether two row lists hold the same result, and if not, what differs (first missing / extra row)."""
+    got = [tuple(_normal_cell(c) for c in row) for row in got_rows]
+    want = [tuple(_normal_cell(c) for c in row) for row in want_rows]
+    if _result_sets_equal(got, want, ordered):
+        return True, ""
+    missing = list((Counter(want) - Counter(got)).elements())
+    extra = list((Counter(got) - Counter(want)).elements())
+    parts: list[str] = []
+    if missing:
+        parts.append(f"missing {len(missing)}, first {_show(missing[0])}")
+    if extra:
+        parts.append(f"unexpected {len(extra)}, first {_show(extra[0])}")
+    if not missing and not extra:
+        first = next(i for i, (a, b) in enumerate(zip(got, want)) if a != b)
+        parts.append(f"same rows in a different order: row {first + 1} is {_show(got[first])}, expected {_show(want[first])}")
+    return False, "; ".join(parts)
+
+
+def grade_sql_rows(
+    generated: str,
+    *,
+    snapshot: Snapshot,
+    expected: Sequence[Sequence[object]],
+    ordered: bool | None = None,
+) -> SqlGrade:
+    """Grade a query against the rows it should return, written down rather than queried.
+
+    ``ordered`` defaults to whether ``generated`` has an ``ORDER BY``: then the row order is part of
+    the answer. The failure detail names the first row that is missing and the first that is extra.
+    """
+    rows, failure = _execute(snapshot, generated)
+    if failure is not None:
+        return failure
+    assert rows is not None
+    in_order = _has_order_by(generated) if ordered is None else ordered
+    shape = "ordered" if in_order else "any order"
+    same, diff = compare_rows(rows, expected, in_order)
+    if same:
+        return _grade(Verdict.passed, None, "result_set", f"returns exactly the expected {len(expected)} rows ({shape})", len(rows))
+    detail = f"wrong rows: the query returned {len(rows)}, expected {len(expected)} ({shape} comparison); {diff}"
+    return _grade(Verdict.failed, FailureClass.wrong_result, "result_set", detail, len(rows))
 
 
 def _cell_type(value: object) -> str | None:

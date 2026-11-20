@@ -45,15 +45,16 @@ from evalloop.capability.broker import CapabilityBroker, Caps
 from evalloop.capability.consent_store import store_for
 from evalloop.classify.heuristics import classify_source
 from evalloop.grade.agent_scaffold import SCAFFOLD_SUFFIX, scaffold_agent_eval
-from evalloop.grade.dbcheck import check_file, find_sqlite
+from evalloop.grade.dbcheck import check_file, check_sql_file, find_sqlite
+from evalloop.grade.sql_baseline import SqlBaselines
 from evalloop.grade.specs import SPEC_SUFFIX, grade_spec_file
 from evalloop.memory.case import Verdict
-from evalloop.run import Author, RunResult, check
+from evalloop.run import Author, RunResult, check, is_test_file
 from evalloop.session import avatars
 from evalloop.session.consent import Choice, ConsentGate, Resolution, discovered_requests, sqlite_request
 from evalloop.session.dashboard import dashboard_html
 from evalloop.session.install_gate import InstallGate
-from evalloop.session.poller import Snapshot, changed_files, snapshot
+from evalloop.session.poller import Snapshot, changed_files, is_database_file, is_env_file, snapshot
 from evalloop.session.state import CaseCard, MascotState, RunCard, SessionState, worst_outcome
 from evalloop.session.state import _OUTCOME_TO_MASCOT
 from evalloop.vocab import Situation
@@ -105,6 +106,7 @@ class Session:
         # who may have packages installed for them: everyone (--install), or asked per project
         self.installs = InstallGate(always=install)
         self._rerun = False
+        self._recheck_sql = False  # set by accept_results(): re-check the SQL on the next tick
         # calibrate_native: a tick whose sandbox run has failures also runs the repo's own pytest once,
         # unsandboxed, so a failure only the sandbox causes is withheld (evalloop.grade.native)
         self._evaluator = (
@@ -158,6 +160,18 @@ class Session:
             self._paused = True
             self.state.watching = False
 
+    def accept_results(self) -> int:
+        """The developer says the current SQL results are right: they become the original results.
+
+        Forgets the recorded results and re-checks on the next tick, which records the current ones.
+        Returns how many queries had one.
+        """
+        if not self.root:
+            return 0
+        with self._lock:
+            self._recheck_sql = True
+        return SqlBaselines(self.root).accept()
+
     def _switch(self, root: str) -> None:
         """Called with the lock held: start over on ``root``."""
         self.root = root
@@ -174,14 +188,15 @@ class Session:
                 self._next_root = None
             if self._paused or not self.root:
                 return None
-        current = snapshot(self.root)
+        current = snapshot(self.root, exclude=(self._store,))
         trigger = changed_files(self._seen, current)
         first_run = not self._looked
         self._looked = True
         self._seen = current
         with self._lock:
             self.consent.broker.sync()  # pick up approvals revoked or added outside this session
-            recheck, self.consent.changed = self.consent.changed, False
+            recheck, self.consent.changed = self.consent.changed or self._recheck_sql, False
+            self._recheck_sql = False
             rerun, self._rerun = self._rerun, False
         if not trigger and not first_run and rerun:
             # an install was just allowed: run the checks again, though nothing changed on disk
@@ -217,12 +232,23 @@ class Session:
             produced.append(card)
 
         py_trigger = tuple(f for f in trigger if f.endswith(".py"))
+        names = {f: f.rsplit("/", 1)[-1] for f in trigger}
+        # A .env (where a project keeps its SQL query) or a database changed: re-check every file's SQL.
+        settings_changed = any(is_env_file(n) or is_database_file(n) for n in names.values())
+        # A template, SQL script or fixture the tests read changed: the tests must run again.
+        data_changed = any(
+            not (f.endswith(".py") or f.endswith(SPEC_SUFFIX) or is_env_file(n) or is_database_file(n))
+            for f, n in names.items()
+        )
 
         # SQL / RAG / agent specs grade outside the Python-function path. Grade the ones whose own file
         # changed (or, on the first look, every spec under the tree) AND the ones whose referenced agent
         # module changed -- a behaviour/end-state spec depends on the code it runs, so editing that code
         # must re-grade the spec, not just the plain (undecidable) py-path.
         spec_rels = {f for f in (trigger or tuple(current)) if f.endswith(SPEC_SUFFIX)}
+        if settings_changed or data_changed:
+            # a spec can read its query from .env and its expected rows from a CSV: re-grade them all
+            spec_rels |= {f for f in current if f.endswith(SPEC_SUFFIX)}
         spec_rels |= self._specs_for_changed_modules(py_trigger, current)
         for rel in sorted(spec_rels):
             emit(self._grade_spec(rel))
@@ -230,7 +256,7 @@ class Session:
         # Auto DB-access validation: a changed .py that issues SQL, and a SQLite db in the tree -> run
         # the no-oracle layers (read-only / schema / executes / shape) against a read-only snapshot.
         # Only once the developer has allowed it: the popup asks first (EL-018).
-        for db_card in self._consented_dbcheck(py_trigger, current):
+        for db_card in self._consented_dbcheck(() if settings_changed else py_trigger, current):
             emit(db_card)
 
         # Agent files cannot be auto-graded yet (no resettable env / trajectory capture), and the
@@ -242,8 +268,8 @@ class Session:
                 emit(card)
 
         # the Python-function path still grades the whole repo as before
-        if py_trigger or first_run:
-            card = self._run_python(py_trigger)
+        if py_trigger or data_changed or first_run:
+            card = self._run_python(py_trigger or trigger)
             # Don't let an empty "nothing in the function path" card (the usual result for an agent file,
             # which has no execution grader) sit ABOVE a real verdict from a spec/DB check in the same
             # tick — it reads as UNDECIDED on top and hides the actual PASS/FAIL. Keep it only when it
@@ -297,7 +323,11 @@ class Session:
         if not allowed:
             return []  # waiting in the popup, or denied this session: nothing is opened
         cards: list[RunCard] = []
-        for rel in sorted(f for f in (py_trigger or tuple(current)) if f.endswith(".py")):
+        # Only the app's own code is a data-fetch path. A test issues writes on purpose: to build its
+        # fixtures, or to prove the app refuses a DELETE. Checking it as "must only read" is a false alarm.
+        # A standalone .sql query file counts too (a seed script with writes in it is skipped inside).
+        for rel in sorted(f for f in (py_trigger or tuple(current))
+                          if f.endswith((".py", ".sql")) and not is_test_file(f)):
             card = self._dbcheck(rel, db)
             if card is not None:
                 cards.append(card)
@@ -323,7 +353,9 @@ class Session:
     def _dbcheck(self, rel: str, db: "Path") -> RunCard | None:
         """Auto-validate a data-access .py's SQL, read-only, against the snapshot. None if no SQL."""
         try:
-            db_cases = check_file(Path(self.root) / rel, db)
+            path, results = Path(self.root) / rel, SqlBaselines(self.root)
+            db_cases = (check_sql_file(path, db, root=self.root, baselines=results) if rel.endswith(".sql")
+                        else check_file(path, db, root=self.root, baselines=results))
             if not db_cases:
                 return None
             outcome = "problem" if any(c.verdict == "failed" for c in db_cases) else "clean"
@@ -494,6 +526,10 @@ class Session:
                 if self.path == "/avatar":
                     reply = {"ok": True, "avatar": session.set_avatar(data.get("avatar"))}
                     self._reply(200, json.dumps(reply).encode("utf-8"), "application/json")
+                    return
+                if self.path == "/results/accept":
+                    count = session.accept_results()
+                    self._reply(200, json.dumps({"ok": True, "accepted": count}).encode("utf-8"), "application/json")
                     return
                 if self.path == "/pause":
                     session.pause()

@@ -39,6 +39,7 @@ from evalloop.capability.broker import CapabilityBroker, Caps
 from evalloop.connect.classify_endpoint import Posture, classify
 from evalloop.connect.discover import DATABASE, Candidate, Provenance
 from evalloop.connect.scan import scan
+from evalloop.run import is_test_file
 from evalloop.vocab import Tool
 
 __all__ = [
@@ -329,10 +330,16 @@ def _database_of(candidate: Candidate) -> str | None:
 
 
 def discovered_requests(root: str | Path, caps: Caps) -> tuple[ConsentRequest, ...]:
-    """One request per endpoint discovery finds in ``root``. Opens nothing and reads no credential."""
+    """One request per endpoint discovery finds in ``root``. Opens nothing and reads no credential.
+
+    Endpoints found only in the test suite are not asked about: a test's ``create_engine`` points at
+    a temporary database it builds itself, so a popup for it is noise the developer can't act on.
+    """
     out: dict[str, ConsentRequest] = {}
     for finding in scan(root).findings:
         candidate, cl = finding.candidate, finding.classification
+        if is_test_file(candidate.provenance.path):
+            continue
         tool = candidate.tool or Tool.db_connection
         request = ConsentRequest(
             tool=tool,

@@ -12,6 +12,7 @@ leaves the machine:
 * ``stop`` / ``pause`` → stop watching until told a folder again;
 * ``permissions`` → open the Permissions view;
 * ``install packages`` → allow (and remember) installing what this project's tests need;
+* ``accept results`` → a query's result changed and the new one is right: make it the original;
 * a character or a dance (``mira``, ``dance salsa``, ``make luz do the moonwalk``, ``next dance``,
   ``next character``; close spellings such as ``bhartnatayam`` count) → change the desktop pet;
   ``characters`` lists who can dance what;
@@ -50,6 +51,7 @@ class Action(StrEnum):
     avatar = "avatar"
     cast = "cast"
     install = "install"
+    accept = "accept"
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +67,7 @@ class Command:
 
 HELP = (
     "Tell me a folder to watch, e.g.  ~/code/my-app  (or press Browse).\n"
-    "Then: 'status', 'report', 'stop', 'permissions', 'install packages', or 'help'.\n"
+    "Then: 'status', 'report', 'stop', 'permissions', 'install packages', 'accept results', or 'help'.\n"
     "Dancers: 'characters', a name ('mira'), a dance ('dance salsa'), 'next dance'."
 )
 GREETING_IDLE = "Hi! What do you want me to watch? Paste a folder path, or press Browse."
@@ -80,6 +82,9 @@ _KEYWORDS: tuple[tuple[Action, tuple[str, ...]], ...] = (
     (Action.cast, ("characters", "avatars", "dances", "dancers", "who can dance", "cast")),
     (Action.install, ("install", "install packages", "install them", "install the packages", "install deps",
                       "install dependencies", "install requirements", "allow install", "allow installs")),
+    (Action.accept, ("accept", "accept results", "accept result", "accept the results", "accept new results",
+                     "accept the new results", "the new result is right", "the new results are right",
+                     "approve results", "update baseline", "accept baseline")),
 )
 _WATCH_WORDS = re.compile(r"\b(watch|monitor|track|look at|observe|check|follow)\b", re.IGNORECASE)
 _FILLER = {"please", "can", "you", "could", "start", "watching", "watch", "my", "the", "this", "repo",

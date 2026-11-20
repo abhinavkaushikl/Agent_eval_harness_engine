@@ -128,3 +128,59 @@ def test_missing_live_sqlite_is_a_stated_error(tmp_path: Path) -> None:
         grade_spec_file(_write(tmp_path, "s.eval.json", {
             "kind": "sql", "sqlite": "no_such.db",
             "queries": [{"generated": "SELECT 1", "reference": "SELECT 1"}]}))
+
+
+# -- expected rows (inline or CSV) and the query the app is configured with ------------------------
+
+
+def test_expected_rows_inline_pass_and_fail_with_the_differing_row(tmp_path: Path) -> None:
+    path = _write(tmp_path, "s.eval.json", {
+        "kind": "sql", "sqlite_setup": _SETUP,
+        "queries": [
+            {"name": "us", "generated": "SELECT id, total FROM o WHERE c='US'", "expected": [[2, 90], [1, 120]]},
+            {"name": "big", "generated": "SELECT id FROM o WHERE total >= 120", "expected": [[3]]},
+        ]})
+    ok, bad = grade_spec_file(path).cases
+    assert ok.verdict == "passed" and "any order" in ok.detail
+    assert bad.verdict == "failed" and "unexpected 1, first (1)" in bad.detail
+
+
+def test_expected_csv_compares_text_cells_as_numbers_and_respects_order_by(tmp_path: Path) -> None:
+    (tmp_path / "expected").mkdir()
+    (tmp_path / "expected" / "by_total.csv").write_text("id,total,c\n3,300.0,GB\n1,120,US\n2,90,US\n", encoding="utf-8")
+    (tmp_path / "expected" / "wrong_order.csv").write_text("id\n1\n2\n3\n", encoding="utf-8")
+    path = _write(tmp_path, "s.eval.json", {
+        "kind": "sql", "sqlite_setup": _SETUP,
+        "queries": [
+            {"name": "by total", "generated": "SELECT id, total, c FROM o ORDER BY total DESC",
+             "expected_csv": "expected/by_total.csv"},
+            {"name": "order matters", "generated": "SELECT id FROM o ORDER BY total DESC",
+             "expected_csv": "expected/wrong_order.csv"},
+        ]})
+    ok, bad = grade_spec_file(path).cases
+    assert ok.verdict == "passed" and "ordered" in ok.detail
+    assert bad.verdict == "failed" and "different order" in bad.detail
+
+
+def test_a_spec_can_test_the_query_the_app_reads_from_dotenv(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("DATABASE_URL=postgres://u:hunter2@h/db\nSQL_QUERY=SELECT id FROM o WHERE c='GB'\n",
+                                   encoding="utf-8")
+    path = _write(tmp_path, "s.eval.json", {
+        "kind": "sql", "sqlite_setup": _SETUP,
+        "queries": [{"name": "configured", "generated_env": "SQL_QUERY", "expected": [[3]]},
+                    {"name": "not sql", "generated_env": "DATABASE_URL", "expected": [[3]]}]})
+    with pytest.raises(SpecError, match="DATABASE_URL is not set to a SQL query"):
+        grade_spec_file(path)
+    path = _write(tmp_path, "s.eval.json", {
+        "kind": "sql", "sqlite_setup": _SETUP,
+        "queries": [{"name": "configured", "generated_env": "SQL_QUERY", "expected": [[3]]}]})
+    (case,) = grade_spec_file(path).cases
+    assert case.verdict == "passed"
+
+
+def test_reference_and_expected_rows_together_are_refused(tmp_path: Path) -> None:
+    path = _write(tmp_path, "s.eval.json", {
+        "kind": "sql", "sqlite_setup": _SETUP,
+        "queries": [{"generated": "SELECT id FROM o", "reference": "SELECT id FROM o", "expected": [[1]]}]})
+    with pytest.raises(SpecError, match="not both"):
+        grade_spec_file(path)

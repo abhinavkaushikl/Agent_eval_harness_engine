@@ -40,11 +40,57 @@ def test_poller_detects_add_modify_remove(tmp_path: Path) -> None:
     assert "a.py" in changed_files(s2, s3)
 
 
-def test_poller_ignores_dotdirs_and_non_python(tmp_path: Path) -> None:
+def test_poller_ignores_dotdirs_docs_and_secrets(tmp_path: Path) -> None:
     (tmp_path / ".hidden").mkdir()
     (tmp_path / ".hidden" / "c.py").write_text("z = 1\n")
-    (tmp_path / "notes.txt").write_text("hello\n")
+    (tmp_path / "README.md").write_text("hello\n")
+    (tmp_path / "server.key").write_text("-----BEGIN-----\n")
+    (tmp_path / "secrets.json").write_text("{}\n")
+    (tmp_path / "app.log").write_text("x\n")
     assert snapshot(tmp_path) == {}
+
+
+def test_poller_watches_the_data_files_tests_read(tmp_path: Path) -> None:
+    (tmp_path / "templates").mkdir()
+    (tmp_path / "templates" / "index.html").write_text("<p>{{ x }}</p>\n")
+    (tmp_path / "seed.sql").write_text("CREATE TABLE t (id INTEGER);\n")
+    before = snapshot(tmp_path)
+    assert set(before) == {"templates/index.html", "seed.sql"}
+    (tmp_path / "templates" / "index.html").write_text("<p>{{ y }}</p>\n")
+    assert changed_files(before, snapshot(tmp_path)) == ("templates/index.html",)
+
+
+def test_poller_watches_env_and_databases_without_reading_them(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("DATABASE_URL=postgres://u:hunter2@h/db\n")
+    (tmp_path / "data.db").write_bytes(b"SQLite format 3\x00")
+    snap = snapshot(tmp_path)
+    assert set(snap) == {".env", "data.db"}
+    assert all(v.startswith("stat:") for v in snap.values())  # size + mtime, never a hash of the bytes
+
+
+def test_a_template_change_reruns_the_tests(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("x = 1\n")
+    (tmp_path / "templates").mkdir()
+    (tmp_path / "templates" / "index.html").write_text("<p>1</p>\n")
+    calls: list[str] = []
+
+    def evaluator(path: str, _store: str) -> RunResult:
+        calls.append(path)
+        return _fake_result(RunOutcome.clean, run_id=f"r{len(calls)}")
+
+    session = Session(tmp_path, store_dir=tmp_path / ".store", evaluator=evaluator, clock=lambda: 1.0)
+    session.tick()
+    assert session.tick() is None and len(calls) == 1          # nothing changed: nothing runs
+    (tmp_path / "templates" / "index.html").write_text("<p>2</p>\n")
+    card = session.tick()
+    assert len(calls) == 2 and card is not None and card.trigger == ("templates/index.html",)
+
+
+def test_a_store_inside_the_repo_is_not_watched(tmp_path: Path) -> None:
+    (tmp_path / "store" / "runs").mkdir(parents=True)
+    (tmp_path / "store" / "runs" / "run-1.jsonl").write_text("{}\n")
+    (tmp_path / "a.py").write_text("x = 1\n")
+    assert set(snapshot(tmp_path, exclude=(tmp_path / "store",))) == {"a.py"}
 
 
 def test_first_tick_evaluates_then_only_on_change(tmp_path: Path) -> None:
@@ -195,11 +241,11 @@ def test_the_session_passes_native_calibration_through_to_the_run(tmp_path: Path
     """`start --calibrate-native`: a failure only the sandbox causes is withheld on the bot's card too."""
     (tmp_path / "tests").mkdir()
     (tmp_path / "scale.py").write_text("def scale(x, k):\n    return x * k\n", encoding="utf-8")
-    (tmp_path / "tests" / "factor.txt").write_text("3\n", encoding="utf-8")
+    (tmp_path / "tests" / "factor.bin").write_bytes(b"\x00\x03")  # binary: not carried into the sandbox
     (tmp_path / "tests" / "test_scale.py").write_text(
         "from pathlib import Path\nfrom scale import scale\n\n"
         "def test_uses_data_beside_it():\n"
-        "    assert scale(2, int((Path(__file__).parent / 'factor.txt').read_text())) == 6\n",
+        "    assert scale(2, (Path(__file__).parent / 'factor.bin').read_bytes()[1]) == 6\n",
         encoding="utf-8",
     )
     plain = Session(tmp_path, store_dir=tmp_path / ".s1").tick()

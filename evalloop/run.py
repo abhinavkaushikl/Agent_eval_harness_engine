@@ -91,7 +91,7 @@ from evalloop.registry.schema import TechniqueRecord
 from evalloop.report.summary import Session, render_summary
 from evalloop.vocab import Situation, Tool
 
-__all__ = ["RunOutcome", "RunResult", "check"]
+__all__ = ["RunOutcome", "RunResult", "check", "is_data_file", "is_test_file"]
 
 _SUMMARY_NAME = "summary.md"
 # Tools M1 actually has. The LLM tools are absent by design (option (b)); the sandbox and a test
@@ -314,6 +314,91 @@ def _is_test_side(rel: PurePosixPath) -> bool:
     )
 
 
+#: Project files that are not Python but that code or tests read by relative path (templates, SQL
+#: seed scripts, JSON fixtures). Text only. Dotfiles (``.env`` and friends) and key material are
+#: never read, so no credential is copied into the sandbox. The caps are engineering limits.
+_DATA_MAX_FILES = 400
+_DATA_MAX_BYTES = 4_000_000
+_DATA_SKIP_SUFFIXES = frozenset({
+    ".py", ".pyc", ".pyo", ".pem", ".key", ".crt", ".cer", ".p12", ".pfx", ".jks", ".keystore", ".env",
+    ".db", ".sqlite", ".sqlite3", ".log", ".md", ".rst",
+})
+_DATA_SKIP_WORDS = ("secret", "credential", "password", "token")
+
+
+def is_data_file(name: str) -> bool:
+    """Whether a non-Python file is project data the sandbox carries (and the session watches).
+
+    Not a dotfile, not key material or a secrets file, not a database or a log, not documentation.
+    """
+    lowered = name.lower()
+    suffix = PurePosixPath(lowered).suffix
+    return not (
+        lowered.startswith(".")
+        or lowered.endswith(".eval.json")  # specs are graded by the session, not read by tests
+        or suffix in _DATA_SKIP_SUFFIXES
+        or lowered.endswith(("-journal", "-wal", "-shm"))
+        or any(word in lowered for word in _DATA_SKIP_WORDS)
+    )
+
+
+def _project_files(root: Path, exclude: Sequence[Path] = ()) -> tuple[dict[str, str], dict[str, str]]:
+    """The repository's test-suite ``.py`` files and its text data files, by repo-relative path.
+
+    Tests join the run id, so editing only a test re-grades (a run id built from the code alone said
+    "repository unchanged" and kept the old test's verdicts). Data files are placed in the sandbox
+    beside the code and the test (:func:`evalloop.grade.execution._run_oracle`). ``exclude`` names
+    directories to leave out (the metric store, when it lives inside the repository).
+    """
+    tests: dict[str, str] = {}
+    data: dict[str, str] = {}
+    total = 0
+    skipped = {os.path.realpath(p) for p in exclude}
+    for directory, dirnames, filenames in os.walk(root):
+        if _VENV_MARKER in filenames or os.path.realpath(directory) in skipped:
+            dirnames[:] = []
+            continue
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in _SKIP_DIRS)
+        for name in sorted(filenames):
+            path = Path(directory) / name
+            if name.startswith(".") or path.is_symlink():
+                continue
+            rel = path.relative_to(root).as_posix()
+            if name.endswith(".py"):
+                if _is_test_side(PurePosixPath(rel)):
+                    try:
+                        tests[rel] = path.read_text(encoding="utf-8")
+                    except (OSError, UnicodeDecodeError):
+                        pass
+                continue
+            if not is_data_file(name):
+                continue
+            try:
+                size = path.stat().st_size
+            except OSError:
+                continue
+            if len(data) >= _DATA_MAX_FILES or total + size > _DATA_MAX_BYTES:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if "\x00" in text:
+                continue
+            data[rel] = text
+            total += size
+    return tests, data
+
+
+def _files_digest(files: Mapping[str, str]) -> str:
+    return content_hash("\n".join(f"{rel}:{content_hash(text.encode('utf-8'))}" for rel, text in sorted(files.items())).encode("utf-8"))
+
+
+def is_test_file(rel: str) -> bool:
+    """Whether a repo-relative path is part of the test suite (``tests/``, ``test_*.py``, ``conftest.py``)."""
+    return _is_test_side(PurePosixPath(rel))
+
+
 def _local_imports(text: str) -> set[str]:
     """The top-level names a module imports absolutely (``import a.b`` and ``from a.b import c`` give ``a``)."""
     try:
@@ -393,18 +478,21 @@ def _sandbox_context(root: Path, file: Path, source: str, oracle_sources: Sequen
     return _Package(import_name, files)
 
 
-def _oracle_hash(oracle_source: str, package: _Package | None, env_tag: str = "") -> str:
+def _oracle_hash(oracle_source: str, package: _Package | None, env_tag: str = "", data: str = "") -> str:
     """The oracle's hash, widened to the package it runs against and the interpreter it runs with:
     editing a sibling module, or installing what the tests lacked, must re-grade, not reuse, a
     verdict (EL-201's content-hash skip). ``env_tag`` is empty for EvalLoop's own, complete Python,
-    so those hashes are exactly what they were before interpreters were chosen."""
-    if package is None and not env_tag:
+    so those hashes are exactly what they were before interpreters were chosen. ``data`` is the
+    digest of the project's data files placed beside the test, so editing a template re-grades."""
+    if package is None and not env_tag and not data:
         return content_hash(oracle_source.encode("utf-8"))
     parts = [oracle_source]
     if package is not None:
         parts.append("\n".join(f"{rel}:{content_hash(text.encode('utf-8'))}" for rel, text in sorted(package.files.items())))
     if env_tag:
         parts.append(f"env:{env_tag}")
+    if data:
+        parts.append(f"data:{data}")
     return content_hash("\n".join(parts).encode("utf-8"))
 
 
@@ -425,6 +513,8 @@ def _grade_one(
     acc: _Accumulator,
     package: _Package | None = None,
     python: str | None = None,
+    data_files: Mapping[str, str] | None = None,
+    oracle_rel: str | None = None,
 ) -> None:
     artifact_hash = content_hash(artifact_source.encode("utf-8"))
     # Content-hash skip (EL-201): an unchanged artifact + oracle already judged conclusively is reused.
@@ -449,6 +539,8 @@ def _grade_one(
         workdir_root=workdir_root,
         package_files=package.files if package is not None else None,
         python=python,
+        data_files=data_files,
+        oracle_rel=oracle_rel,
     )
     # Two oracles for one artifact can share a test name (two functions' authored tests, or two test
     # files), and the store keeps one case per id. On a clash the id names the oracle too, which is unique.
@@ -479,6 +571,7 @@ def _second_opinion(
     package: _Package | None = None,
     python: str | None = None,
     env_tag: str = "",
+    data_files: Mapping[str, str] | None = None,
 ) -> None:
     """Corroborate a generated test's failure with a second, independently written test.
 
@@ -504,9 +597,10 @@ def _second_opinion(
     _grade_one(
         artifact_rel=rel, artifact_source=source,
         import_name=package.import_name if package is not None else import_name, oracle_id=second.oracle_id,
-        oracle_source=second.test_code, oracle_hash=_oracle_hash(second.test_code, package, env_tag),
+        oracle_source=second.test_code,
+        oracle_hash=_oracle_hash(second.test_code, package, env_tag, _files_digest(data_files) if data_files else ""),
         run_id=run_id, prior=None, confidence=second.confidence, limits=limits, seed=seed,
-        workdir_root=workdir_root, acc=scratch, package=package, python=python,
+        workdir_root=workdir_root, acc=scratch, package=package, python=python, data_files=data_files,
     )
     passed = sum(1 for c in scratch.cases if c.verdict is Verdict.passed)
     if any(c.verdict is Verdict.failed for c in scratch.cases) or passed == 0:
@@ -650,6 +744,12 @@ def check(
     if interp is not None and interp.missing:
         acc.notes.append(f"needs packages: {', '.join(interp.missing)}")
     hashes = [content_hash(src.encode("utf-8")) for _, _, src in sources]
+    # The tests and data files are part of what is graded: a changed test or template is a changed repo.
+    test_files, data_files = _project_files(root, exclude=(store_path,)) if root.is_dir() else ({}, {})
+    data_digest = _files_digest(data_files) if data_files else ""
+    hashes += [content_hash(f"test:{rel}:{text}".encode("utf-8")) for rel, text in sorted(test_files.items())]
+    if data_digest:
+        hashes.append(content_hash(f"data:{data_digest}".encode("utf-8")))
     run_id = _run_id(hashes + ([content_hash(env_tag.encode("utf-8"))] if env_tag else []), seed)
     # The run id is the repository's content plus the seed, so an unchanged repository produces the
     # same id. If that id is already stored, nothing changed: reuse every verdict and grade nothing
@@ -715,16 +815,17 @@ def check(
                         artifact_rel=rel, artifact_source=source,
                         import_name=context.import_name if context is not None else import_name,
                         oracle_id=authored.oracle_id, oracle_source=authored.test_code,
-                        oracle_hash=_oracle_hash(authored.test_code, context, env_tag),
+                        oracle_hash=_oracle_hash(authored.test_code, context, env_tag, data_digest),
                         run_id=run_id, prior=prior, confidence=authored.confidence,
                         limits=limits, seed=seed,
                         workdir_root=workdir_str, acc=acc, package=context, python=python,
+                        data_files=data_files,
                     )
                     _second_opinion(
                         acc, first, artifact=Artifact(harvest_path, func), root=harvest_root, rel=rel,
                         func=func, source=source, import_name=import_name, author=author, run_id=run_id,
                         limits=limits, seed=seed, workdir_root=workdir_str, package=context,
-                        python=python, env_tag=env_tag,
+                        python=python, env_tag=env_tag, data_files=data_files,
                     )
                     continue
                 acc.notes.append(f"{rel}::{func}: {found.reason or 'no test oracle'}")
@@ -744,9 +845,10 @@ def check(
             _grade_one(
                 artifact_rel=rel, artifact_source=source,
                 import_name=package.import_name if package is not None else import_name,
-                oracle_id=test_rel, oracle_source=oracle_source, oracle_hash=_oracle_hash(oracle_source, package, env_tag),
+                oracle_id=test_rel, oracle_source=oracle_source,
+                oracle_hash=_oracle_hash(oracle_source, package, env_tag, data_digest),
                 run_id=run_id, prior=prior, limits=limits, seed=seed, workdir_root=workdir_str, acc=acc,
-                package=package, python=python,
+                package=package, python=python, data_files=data_files, oracle_rel=test_rel if root.is_dir() else None,
             )
 
     if specs and root.is_dir():

@@ -162,6 +162,17 @@ _HTML = r"""<!doctype html>
 
   /* the pipeline */
   .dagwrap{padding:16px 18px 12px;overflow-x:auto}
+  .dagwrap+.dagwrap{border-top:1px solid var(--line)}
+  .daghead{display:flex;align-items:center;gap:10px;margin-bottom:6px;font-size:13px;color:var(--ink2)}
+  .daghead code{font:600 13px var(--mono);color:var(--ink)}
+  .daghead .n{margin-left:auto;color:var(--ink3);font-size:12.5px}
+  .files{display:flex;flex-wrap:wrap;gap:8px;padding:14px 18px;border-bottom:1px solid var(--line)}
+  .fchip{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;border:1px solid var(--line2);
+    background:var(--surface2);color:var(--ink2);font:500 12.5px var(--mono);cursor:pointer;transition:background .2s,color .2s,border-color .2s}
+  .fchip:hover{color:var(--ink);border-color:var(--ink4)}
+  .fchip:active{transform:translateY(1px)}
+  .fchip.on{background:var(--surface3);color:var(--ink);border-color:var(--ink3)}
+  .fchip:focus-visible{outline:2px solid var(--ink3);outline-offset:2px}
   svg.dag{display:block;min-width:760px}
   .dag .dlab{fill:var(--ink3);font:500 12px var(--sans)}
   .dag .dedge{fill:none;stroke:rgba(255,255,255,.12);stroke-width:1.2}
@@ -184,6 +195,7 @@ _HTML = r"""<!doctype html>
   .crow:hover{background:rgba(255,255,255,.022)}
   .crow code{font-size:13px;font-weight:500}
   .crow .tq{color:var(--ink2)}
+  .crow .tfile{display:block;margin-top:3px;color:var(--ink3);font:500 11.5px var(--mono)}
   .res{font-weight:600} .res.passed{color:var(--pass)} .res.failed{color:var(--fail)} .res.inconclusive{color:var(--warn)}
   .conf{display:inline-flex;align-items:center;gap:7px;color:var(--ink2);font-size:12.5px}
   .conf::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ink4)}
@@ -310,7 +322,7 @@ _HTML = r"""<!doctype html>
     <div id="notice"></div>
     <section class="block" id="attention"></section>
     <section class="block" id="pipeline">
-      <div class="bh"><h2>Latest run</h2><span class="sub" id="runmeta"></span></div>
+      <div class="bh"><h2>Pipeline per file</h2><span class="sub" id="runmeta"></span></div>
       <div class="panel" id="runs"></div>
     </section>
     <section class="block" id="checks"></section>
@@ -362,7 +374,7 @@ const ago=t=>{const d=Date.now()/1000-t;if(d<5)return"just now";if(d<60)return M
 const plural=(n,one,many)=>`${n} ${n===1?one:(many||one+"s")}`;
 const files=list=>{const b=(list||[]).map(base);return b.length<=2?b.join(", "):`${b[0]} +${b.length-1}`;};
 
-const OPEN=new Set(); let LAST=null, SIG="";
+const OPEN=new Set(); let LAST=null, SIG="", DAGFILE="all";
 function toggleCase(k){OPEN.has(k)?OPEN.delete(k):OPEN.add(k); if(LAST)paint(LAST);}
 function openCheck(k){OPEN.add(k); if(LAST)paint(LAST); const el=document.getElementById("row-"+k); if(el)el.scrollIntoView({behavior:"smooth",block:"center"});}
 
@@ -372,7 +384,8 @@ function why(c,run){
   const t=TECH[c.record]||{l:c.record,d:""};
   let src;
   if(c.kind==="spec") src=`this case comes from the eval spec <code>${esc(c.artifact)}</code> you added`;
-  else if(c.kind==="generated"||c.confidence==="low") src=`no test existed, so one was <b>written by the model</b> and run. That makes it <b>low confidence</b>: a generated test, not ground truth`;
+  else if(c.kind==="auto") src=`no test was needed: EvalLoop <b>took the SQL from your file</b> (or the <code>.env</code> it reads) and ran it read-only against a copy of <code>${esc(c.oracle||"your database")}</code>. It is an automatic check, not a test from your repo`;
+  else if(c.confidence==="low") src=`no test existed, so one was <b>written by the model</b> and run. That makes it <b>low confidence</b>: a generated test, not ground truth`;
   else src=`the test was <b>harvested from a real test in your repo</b>, so it is <b>${esc((c.confidence||"high").toLowerCase())} confidence</b>`;
   return `You changed <code>${esc(trig)}</code>. EvalLoop read it as <b>${esc(sit)}</b>, which calls for <b>${esc(t.l)}</b>: ${esc(t.d)}. For this case, ${src}.`;
 }
@@ -392,6 +405,27 @@ function detail(c,run,withEvidence){
   return h;
 }
 
+// The current state of the project: the newest card from each source. The tests over your code are
+// one source; each SQL check (one per file) and each eval spec is another. A later SQL card must not
+// hide the test results that came before it in the same tick.
+const VRANK={errored:4,problem:3,undecided:2,clean:1};
+function currentRuns(runs){
+  const seen=new Set(),out=[];
+  runs.forEach(r=>{
+    const id=String(r.run_id||"");
+    const k=id.startsWith("spec:")?id+"|"+(r.trigger||[]).join(","):"code";
+    if(!seen.has(k)){seen.add(k);out.push(r);}
+  });
+  return out;
+}
+function merged(cur){
+  if(cur.length<=1) return cur[0];
+  const worst=cur.reduce((a,b)=>(VRANK[b.outcome]||0)>(VRANK[a.outcome]||0)?b:a);
+  const uniq=a=>[...new Set(a)];
+  return {run_id:"current",outcome:worst.outcome,trigger:uniq(cur.flatMap(r=>r.trigger||[])),
+    situations:uniq(cur.flatMap(r=>r.situations||[])),cases:cur.flatMap(r=>r.cases||[]),
+    at:Math.max(...cur.map(r=>r.at||0)),notes:cur.flatMap(r=>r.notes||[]),error:worst.error||"",rate:null};
+}
 function latestRun(runs,mood){
   const triggered=runs.filter(r=>(r.trigger||[]).length);
   // the run that caused the current mood (the worst of the latest tick), so the headline agrees
@@ -478,9 +512,9 @@ function heroHTML(s,runs,latest){
   return `<div>${eyebrow}<h1>${title}</h1><p class="lede">${lede}</p>${extra}</div>${rate||"<div></div>"}`;
 }
 
-function metricsHTML(runs){
-  const all=[];runs.forEach(r=>(r.cases||[]).forEach(c=>all.push(c)));
-  const k=counts(all);
+function metricsHTML(runs,now){
+  // the same checks the headline counts: the latest result from each source, not every repeat
+  const k=counts(now?now.cases:[]);
   const m=(v,label,cls)=>`<div class="metric ${v>0?cls:""}"><div class="v">${v}</div><div class="k">${label}</div></div>`;
   return m(runs.length,"runs this session","")+m(k.p,"passed","pass")+m(k.f,"failed","fail")+m(k.i,"undecided","warn");
 }
@@ -521,7 +555,7 @@ function dagSVG(run){
     fl.map(fn=>({label:fn,cls:"file"})),
     sits.map(x=>({label:x,cls:"sit"})),
     techs.map(t=>({label:(TECH[t]&&TECH[t].l)||t,cls:"tech",rec:t})),
-    cases.map((c,ci)=>({label:c.name||"case",cls:c.verdict,key:"n"+ci,cse:c}))
+    cases.map((c,ci)=>({label:c.name||"case",cls:c.verdict,key:"n"+(run.idx?run.idx[ci]:ci),cse:c}))
   ];
   const X=[96,336,578,850],W=[172,184,184,210],gap=42,top=40,nh=30;
   const rows=Math.max(1,...cols.map(c=>c.length));
@@ -546,12 +580,12 @@ function checksHTML(run){
     const key="n"+ci, open=OPEN.has(key), t=TECH[c.record]||{l:c.record};
     const conf=c.confidence||"na";
     return `<tr class="crow ${open?"open":""}" id="row-${key}" onclick="toggleCase('${key}')"><td><span class="sdot ${esc(c.verdict)}"></span></td>`+
-      `<td><code>${esc(c.name||"case")}</code></td><td class="tq">${esc(t.l)}</td>`+
+      `<td><code>${esc(c.name||"case")}</code><span class="tfile">${esc(String(c.artifact||"").split("::")[0])}</span></td><td class="tq">${esc(t.l)}</td>`+
       `<td class="cf"><span class="conf ${esc(conf)}">${conf==="na"?"—":esc(conf[0].toUpperCase()+conf.slice(1))}</span></td>`+
       `<td class="res ${esc(c.verdict)}">${VWORD[c.verdict]||esc(c.verdict)}</td><td><span class="chev">›</span></td></tr>`+
       (open?`<tr class="detrow"><td colspan="6">${detail(c,run,true)}</td></tr>`:"");
   }).join("");
-  return `<div class="bh"><h2>Every check</h2><span class="sub">${plural(cases.length,"check")} in the latest run · click one for why it ran</span></div>`+
+  return `<div class="bh"><h2>Every check</h2><span class="sub">${plural(cases.length,"check")} in the latest results · click one for why it ran</span></div>`+
     `<div class="panel"><table class="checks"><thead><tr><th style="width:34px"></th><th>Check</th><th class="tq">Technique</th><th class="cf">Confidence</th><th>Result</th><th style="width:30px"></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
@@ -573,10 +607,41 @@ function catsHTML(runs){
   return `<div class="bh"><h2>What it can evaluate</h2></div><div class="panel"><ul class="list tech">${items}</ul></div>`;
 }
 
+// One pipeline per file: the cases each file was graded by, passing files included.
+function fileOf(c){return String(c.artifact||"").split("::")[0]||"repository";}
+function fileRuns(now,runs){
+  const by=new Map();
+  (now.cases||[]).forEach((c,i)=>{const f=fileOf(c);if(!by.has(f))by.set(f,{cases:[],idx:[]});const e=by.get(f);e.cases.push(c);e.idx.push(i);});
+  const out=[];
+  by.forEach((e,f)=>{
+    // the situations of the cards this file's cases came from (situations are recorded per card)
+    const src=runs.filter(r=>(r.cases||[]).some(c=>fileOf(c)===f));
+    const sits=[...new Set(src.flatMap(r=>r.situations||[]))];
+    const k=counts(e.cases), outcome=k.f?"problem":(k.i?"undecided":"clean");
+    out.push({file:f,run:{trigger:[f],situations:sits,cases:e.cases,idx:e.idx,outcome},k,outcome});
+  });
+  // failing files first, then undecided, then passing; by name within each
+  out.sort((a,b)=>(VRANK[b.outcome]-VRANK[a.outcome])||a.file.localeCompare(b.file));
+  return out;
+}
+let PERFILE=[];
+function pickFile(i){DAGFILE=i<0?"all":(PERFILE[i]||{file:"all"}).file;SIG="";if(LAST)paint(LAST);}
+function pipelinesHTML(per){
+  PERFILE=per;
+  if(DAGFILE!=="all"&&!per.some(p=>p.file===DAGFILE)) DAGFILE="all";
+  const chip=(i,f,label,cls)=>`<button class="fchip ${DAGFILE===f?"on":""}" onclick="pickFile(${i})" title="${esc(f)}" aria-pressed="${DAGFILE===f}">${cls?`<span class="sdot ${cls}"></span>`:""}${label}</button>`;
+  const chips=per.length>1?`<div class="files" role="group" aria-label="Pick a file">`+chip(-1,"all",`All files · ${per.length}`,"")+
+    per.map((p,i)=>chip(i,p.file,`${esc(base(p.file))} · ${p.k.p}/${p.k.n} passed`,p.outcome)).join("")+`</div>`:"";
+  const shown=DAGFILE==="all"?per:per.filter(p=>p.file===DAGFILE);
+  return chips+shown.map(p=>`<div class="dagwrap"><div class="daghead"><span class="sdot ${esc(p.outcome)}"></span><code>${esc(p.file)}</code>`+
+    `<span class="n">${p.k.p} of ${p.k.n} passed${p.k.f?" · "+p.k.f+" failed":""}${p.k.i?" · "+p.k.i+" undecided":""}</span></div>${dagSVG(p.run)}</div>`).join("");
+}
+
 function paint(s){
   const mood=s.mascot||"idle", runs=s.runs||[];
-  const latest=latestRun(runs,mood);
-  const focus=runs.find(r=>(r.cases||[]).length)||runs[0];
+  const now=merged(currentRuns(runs));
+  const latest=now||latestRun(runs,mood);
+  const focus=now&&((now.cases||[]).length||now.outcome==="errored")?now:(runs.find(r=>(r.cases||[]).length)||runs[0]);
   const empty=!!s.root&&nothingToCheck(runs,latest);
   const state=(!s.root||empty)?"idle":(mood==="evaluating"?"evaluating":(latest?({clean:"clean",problem:"problem",undecided:"undecided",errored:"errored"}[latest.outcome]||"idle"):"idle"));
   document.body.className="s-"+state;
@@ -588,7 +653,7 @@ function paint(s){
   document.getElementById("hero").innerHTML=heroHTML(s,runs,latest);
   const show=(id,on)=>{document.getElementById(id).hidden=!on;};
   show("metrics",!!s.root); show("pipeline",!!s.root);
-  document.getElementById("metrics").innerHTML=s.root?metricsHTML(runs):"";
+  document.getElementById("metrics").innerHTML=s.root?metricsHTML(runs,now):"";
   document.getElementById("notice").innerHTML=noticeHTML(s);
   document.getElementById("attention").innerHTML=attentionHTML(focus);
   show("attention",!!document.getElementById("attention").innerHTML);
@@ -598,8 +663,8 @@ function paint(s){
   else if(focus.outcome==="errored"){host.innerHTML=`<div style="padding:18px"><div class="evidence">${esc(focus.error||"")}</div></div>`;meta.innerHTML=`errored · ${ago(focus.at)}`;}
   else if(!(focus.cases||[]).length){host.innerHTML=`<div class="muted">Nothing was graded in the latest run, so there is no pipeline to draw.</div>`;meta.innerHTML=`${WORD[focus.outcome]||esc(focus.outcome)} · ${ago(focus.at)}`;}
   else{
-    host.innerHTML=`<div class="dagwrap">${dagSVG(focus)}</div>`;
-    meta.innerHTML=`<span class="sdot ${esc(focus.outcome)}" style="margin-right:6px;vertical-align:1px"></span>${WORD[focus.outcome]||esc(focus.outcome)} · <code>${esc(files(focus.trigger)||"first look")}</code> · ${ago(focus.at)} · click a result to see it`;
+    host.innerHTML=pipelinesHTML(fileRuns(focus,runs));
+    meta.innerHTML=`<span class="sdot ${esc(focus.outcome)}" style="margin-right:6px;vertical-align:1px"></span>${WORD[focus.outcome]||esc(focus.outcome)} · <code>${esc(files(focus.trigger)||"first look")}</code> · ${ago(focus.at)} · click a result to see its check`;
   }
   document.getElementById("checks").innerHTML=checksHTML(focus);
   show("checks",!!document.getElementById("checks").innerHTML);
