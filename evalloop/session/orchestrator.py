@@ -54,7 +54,7 @@ from evalloop.session import avatars
 from evalloop.session.consent import Choice, ConsentGate, Resolution, discovered_requests, sqlite_request
 from evalloop.session.dashboard import dashboard_html
 from evalloop.session.install_gate import InstallGate
-from evalloop.session.poller import Snapshot, changed_files, is_database_file, is_env_file, snapshot
+from evalloop.session.poller import HashCache, Snapshot, changed_files, is_database_file, is_env_file, snapshot
 from evalloop.session.state import CaseCard, MascotState, RunCard, SessionState, worst_outcome
 from evalloop.session.state import _OUTCOME_TO_MASCOT
 from evalloop.vocab import Situation
@@ -107,6 +107,7 @@ class Session:
         self.installs = InstallGate(always=install)
         self._rerun = False
         self._recheck_sql = False  # set by accept_results(): re-check the SQL on the next tick
+        self._hashes: HashCache = {}  # the poller's stat-gated hash cache (T18.2)
         # calibrate_native: a tick whose sandbox run has failures also runs the repo's own pytest once,
         # unsandboxed, so a failure only the sandbox causes is withheld (evalloop.grade.native)
         self._evaluator = (
@@ -188,7 +189,7 @@ class Session:
                 self._next_root = None
             if self._paused or not self.root:
                 return None
-        current = snapshot(self.root, exclude=(self._store,))
+        current = snapshot(self.root, exclude=(self._store,), cache=self._hashes)
         trigger = changed_files(self._seen, current)
         first_run = not self._looked
         self._looked = True
@@ -467,6 +468,34 @@ class Session:
             payload["avatar"] = self.avatar
             return json.dumps(payload).encode("utf-8")
 
+    def status_json(self) -> bytes:
+        """``/status`` (T25): what is watched and the headline, without the run history."""
+        with self._lock:
+            latest = self.state.runs[0] if self.state.runs else None
+            payload = {
+                "root": self.state.root, "watching": self.state.watching, "mascot": self.state.mascot.value,
+                "current": list(self.state.current), "updated_at": self.state.updated_at,
+                "runs": len(self.state.runs), "latest": None if latest is None else latest.outcome,
+            }
+        return json.dumps(payload).encode("utf-8")
+
+    def results_json(self) -> bytes:
+        """``/results`` (T25): every run card, newest first, with its cases."""
+        with self._lock:
+            return json.dumps({"runs": [r.to_json() for r in self.state.runs]}).encode("utf-8")
+
+    def pending_json(self) -> bytes:
+        """``/pending`` (T25): what waits on the developer: approvals to give, and tools runs asked for."""
+        with self._lock:
+            consent = self.consent.to_json()
+            approvals = [*consent["pending"], *(r.to_json() for r in self.installs.pending())]  # type: ignore[misc]
+            asked: list[str] = []
+            for run in self.state.runs:
+                for line in run.permission_requests:
+                    if line not in asked:
+                        asked.append(line)
+        return json.dumps({"approvals": approvals, "permission_requests": asked}).encode("utf-8")
+
     def run_forever(self, *, interval: float = 2.0) -> None:
         """Tick every ``interval`` seconds until :meth:`stop`. This is the blocking session loop."""
         while not self._stop.is_set():
@@ -492,6 +521,12 @@ class Session:
                     body, ctype = page, "text/html; charset=utf-8"
                 elif self.path.startswith("/status.json"):
                     body, ctype = session.snapshot_json(), "application/json"
+                elif self.path == "/status":
+                    body, ctype = session.status_json(), "application/json"
+                elif self.path == "/results":
+                    body, ctype = session.results_json(), "application/json"
+                elif self.path == "/pending":
+                    body, ctype = session.pending_json(), "application/json"
                 elif self.path.startswith("/avatars.json"):
                     body, ctype = catalog, "application/json"
                 else:

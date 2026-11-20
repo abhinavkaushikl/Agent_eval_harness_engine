@@ -164,6 +164,24 @@ def _consents(args: argparse.Namespace) -> int:
     return 0
 
 
+def _session_report(session: Session, store: str) -> None:
+    """T23.4: on stop, the session's findings, printed and kept as ``<store>/session-report.md``."""
+    import json
+    from pathlib import Path
+
+    from evalloop.session.chat import report_text
+
+    text = report_text(json.loads(session.snapshot_json()), limit=50)
+    sys.stdout.write(f"\n{text}\n")
+    try:
+        path = Path(store) / "session-report.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"# EvalLoop session report\n\nWatched: {session.root or 'nothing'}\n\n{text}\n", encoding="utf-8")
+        sys.stdout.write(f"  report: {path}\n")
+    except OSError as exc:
+        sys.stdout.write(f"  report not saved: {exc}\n")
+
+
 def _sql(args: argparse.Namespace) -> int:
     """`evalloop sql check|accept`: the session's SQL check, run once from the command line.
 
@@ -314,6 +332,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         except KeyboardInterrupt:
             session.stop()
             sys.stdout.write("\nstopped.\n")
+        _session_report(session, store)
         return 0
     if args.command == "consents":
         return _consents(args)
