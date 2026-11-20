@@ -122,7 +122,11 @@ def test_this_repository_yields_high_oracles_with_real_provenance(artifact: Arti
 def test_the_virtualenvs_vendored_tests_are_not_this_repositorys() -> None:
     """``.venv`` holds mypy's own test_*.py files; a test that reaches them would be harvesting a stranger."""
     result = harvest(REPO_ROOT, REAL[0])
-    assert result.test_files == len(list((REPO_ROOT / "tests").glob("test_*.py")))
+    # The repository's own test files: tests/ and the example projects under examples/, never a dot
+    # directory (.venv, .gate1). Counting tests/ alone went stale when examples/ gained test suites.
+    own = [p for p in REPO_ROOT.rglob("test_*.py")
+           if not any(part.startswith(".") for part in p.relative_to(REPO_ROOT).parts)]
+    assert result.test_files == len(own)
 
 
 # -- HIGH, provenance, identity -------------------------------------------------------------
