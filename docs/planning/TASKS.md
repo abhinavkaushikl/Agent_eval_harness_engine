@@ -322,184 +322,123 @@ Make all 20 fixtures pass. **Do not modify a fixture to match the implementation
 
 # MILESTONE 1 — First Grading
 
-### T7 — Metric store (JSONL)
-- [ ] T7.1 Define metric row schema (run_id, case_id, technique_id, value, ts, situation, artifact_hash) as a frozen dataclass
-- [ ] T7.2 Append-only JSONL writer (atomic line writes)
-- [ ] T7.3 Reader with schema validation
-- [ ] T7.4 Per-case diff between two runs
-- **Done when:** two runs written and diffed per case.
+Built as tickets EL-201…EL-214 (`docs/tickets/E2-M1-TICKETS-AND-PROMPTS.md`), each with a report in
+`docs/reports/`. **Built ahead of Gate 0**, which is still open; each report says so.
 
-### T8 — Episodic store (SQLite) *(parallelizable)*
-- [ ] T8.1 Schema: sessions, decisions, plans, reasoning
-- [ ] T8.2 Write API: persist situation decision + reasoning
-- [ ] T8.3 Query API: by session, by technique
-- [ ] T8.4 Migration/version table
-- **Done when:** situation decisions and reasoning are persisted and queryable.
-
-### T9 — Classifier heuristics (Python only)
-- [ ] T9.1 Signal extractors: imports, file type, function signatures, SQL strings, HTTP routes
-- [ ] T9.2 Rules → `(Situation, confidence)` multi-label
-- [ ] T9.3 "Unclear" threshold that marks LLM fallback (fallback itself later)
-- [ ] T9.4 10 labelled sample files as tests
-- **Done when:** correctly labels 10 sample files.
-
-### T10 — Oracle harvester
-- [ ] T10.1 Find existing tests (pytest discovery conventions)
-- [ ] T10.2 Find schemas (JSON Schema, dataclasses, pydantic-like declarations)
-- [ ] T10.3 Extract type hints as oracles
-- [ ] T10.4 Tag all harvested oracles HIGH
-- **Done when:** returns HIGH-confidence oracles from a real repo.
-
-### T11 — Sandbox runner
-- [ ] T11.1 Tempdir workspace copy
-- [ ] T11.2 subprocess with `resource` rlimits (CPU, memory, files)
-- [ ] T11.3 Wall-clock or CPU-time cap → `failed`, class `timeout`, with the cap recorded (decision EL-014)
-- [ ] T11.4 Capture stdout/stderr/exit code
-- **Done when:** runs a command safely; a timeout comes back `failed`/`timeout`, never confused with a wrong answer (EL-014).
-
-### T12 — Execution grader
-- [ ] T12.1 Hidden-test isolation (tests not visible to generator)
-- [ ] T12.2 Partial credit per test case
-- [ ] T12.3 Compile/import error vs logic failure split
-- [ ] T12.4 Toy repo with deliberately broken function
-- **Done when:** catches the broken function.
-
-### T13 — Deterministic grader
-- [ ] T13.1 Schema validator (stdlib)
-- [ ] T13.2 Regex + exact match
-- [ ] T13.3 Cascade hook interface (stub)
-- **Done when:** validates output shape; cascade stub in place.
-
-### T14 — LLM client + router
-- [ ] T14.1 stdlib `urllib` HTTP client
-- [ ] T14.2 Retry + exponential backoff
-- [ ] T14.3 Router by job: classify / author / judge / diagnose
-- [ ] T14.4 Credential loading from env; cost counter
-- **Done when:** one call works; router selects by job.
-
-### T15 — Test author
-- [ ] T15.1 Generate tests from signature only (isolated from implementation)
-- [ ] T15.2 Confidence tagging: harvested HIGH, authored LOW
-- [ ] T15.3 Store authored cases as `generated`
-- **Done when:** generates tests from signature only; tags HIGH/LOW correctly.
-
-### T16 — Statistics module *(parallelizable)*
-- [ ] T16.1 Wilson interval
-- [ ] T16.2 Bootstrap + cluster bootstrap
-- [ ] T16.3 McNemar
-- [ ] T16.4 Permutation test
-- [ ] T16.5 Noise floor + power (`k ≥ 5` runs, `n ≈ 16·p(1−p)/δ²`; `margin ≈ 100/√n` is B5's)
-- **Done when:** unit tests match corpus worked examples.
-
-### T17 — Markdown report renderer
-- [ ] T17.1 `summary.md` template: situations, plan, results, pending, prohibited
-- [ ] T17.2 Render per run
-- **Done when:** readable `summary.md` per run.
+- [x] **T7** Metric store (JSONL) — EL-201. Per-case diff between two runs (`diff_runs`).
+- [x] **T8** Episodic store (SQLite) — EL-202.
+- [x] **T9** Classifier heuristics — EL-204.
+- [x] **T10** Oracle harvester — EL-205.
+- [x] **T11** Sandbox runner — EL-206. A timeout is `failed`/`timeout` (EL-014).
+- [x] **T12** Execution grader — EL-207.
+- [x] **T13** Deterministic grader — **EL-208** (`evalloop/grade/deterministic.py`, 2026-11-20). A3 normalised
+  exact match and A5 field-level scoring; every number read from the records' `parameters` (EL-015,
+  implemented the same day); the cascade hook refuses to hand a fact to a judge (A:127). Reachable from
+  `qa` and `extraction` specs. No report file yet: the commit message and module docstring carry it.
+- [x] **T14** LLM client + router — EL-209 (option (b): Groq authoring, opt-in).
+- [x] **T15** Test author (signature-only) — EL-210; second opinion on a generated failure, EL-017.
+- [x] **T16** Statistics module — EL-203.
+- [x] **T17** `summary.md` renderer — EL-211, with the evidence assembler EL-213 and the run driver EL-214.
 
 ### 🔒 GATE 1
 - [ ] Point at a toy repo with a deliberately broken function. It gets caught with zero instruction.
+  **Evidence written** (`docs/gates/GATE1-REVIEW-PACKET.md`); **awaiting human sign-off**.
 
 ---
 
 # MILESTONE 2 — The Session Tool
 
-### T18 — Poller
-- [ ] T18.1 `os.scandir` walk + stat
-- [ ] T18.2 Content hash on mtime/size change only
-- [ ] T18.3 `.gitignore` parser (stdlib)
-- [ ] T18.4 Benchmark on 5k files
-- **Done when:** detects changes in 5k files in < 20 ms.
-
-### [x] T19 — Event buffer + debouncer
-- [x] T19.1 Event queue
-- [x] T19.2 Quiet-window debounce → change unit
-- **Done when:** bursts collapse into single change units.
-
-### [x] T20 — Git state reader
-- [x] T20.1 Baseline sha, branch
-- [x] T20.2 Staged vs committed vs working diff
-- **Done when:** reports baseline, staged, committed, branch.
-
-### [x] T21 — AI transcript reader
-- [x] T21.1 Locate Claude Code JSONL transcripts on disk
-- [x] T21.2 Parse messages; extract stated intent
-- [x] T21.3 Link intent to change units by time
-- **Done when:** extracts stated intent from disk.
-
-### [x] T22 — Coherence detector
-- [x] T22.1 Syntax-valid check (e.g. `ast.parse`)
-- [x] T22.2 Quiet period + import resolution
-- [x] T22.3 Transcript signal ("done", tests run)
-- **Done when:** fires on complete units, not mid-edit.
-
-### T23 — Session orchestrator
-- [ ] T23.1 `evalloop start` / `evalloop stop` CLI
-- [ ] T23.2 Async worker pool + queue
-- [ ] T23.3 Wire capture → coherence → classifier → planner → graders → stats → memory
-- [ ] T23.4 Report on stop
-- **Done when:** `evalloop start` → works → `evalloop stop` → report.
-
-### T24 — Content-hash cache
-- [ ] T24.1 Key = artifact hash + technique id
-- **Done when:** unchanged diff is never re-evaluated.
-
-### T25 — Local API
-- [ ] T25.1 stdlib `http.server` or asyncio server
-- [ ] T25.2 `/status`, `/results`, `/pending`
-- **Done when:** all three respond.
-
-### T26 — Dashboard
-- [ ] T26.1 Static HTML page served by T25
-- [ ] T26.2 SSE stream endpoint
-- [ ] T26.3 Plan view, results, permission requests
-- **Done when:** updates during a session without refresh.
+- [x] **T18** Poller — `os.scandir` walk + stat; content hash only on an mtime/size change; root
+  `.gitignore` honoured (`.env` still watched). **5,000 files in 10.3 ms** warm, against the 20 ms bar
+  (`tests/test_session_surface.py`). Nested `.gitignore` files are not read.
+- [x] **T19** Event buffer + debouncer
+- [x] **T20** Git state reader
+- [x] **T21** AI transcript reader
+- [x] **T22** Coherence detector
+- [x] **T23** Session orchestrator — `evalloop start` (and `--once`, `--bot`), Ctrl-C stops and writes
+  `<store>/session-report.md`. ⚠ The worker is one loop thread, not a pool, and T19–T22 (event bus,
+  git state, transcript, coherence) are built and tested **but not yet wired into the loop**.
+- [x] **T24** Content-hash cache — EL-201's content-hash skip; an unchanged repo reuses every verdict.
+- [x] **T25** Local API — `/status`, `/results`, `/pending` (and `/status.json` for the dashboard).
+- [~] **T26** Dashboard — served by T25, updates live without refresh by polling `/status.json` every
+  1.2 s; plan view, results and permission requests shown. **No SSE endpoint** (T26.2 as written).
 
 ### 🔒 GATE 2
-- [ ] Click start, work an hour in any editor, get a useful session report.
+- [ ] Click start, work an hour in any editor, get a useful session report. **Needs a human hour.**
 
 ---
 
 # MILESTONE 3 — Honesty Layer
 
-- [ ] **T27** Readiness gate + pending queue rendering. Shows "need 25, have 8" with reasons.
-- [ ] **T28** Noise floor across repeat runs. Refuses to call a within-noise delta an improvement.
-- [ ] **T29** Per-item diff report. Lists flips in both directions.
-- [x] **T30** Diagnostics: E1 jump, E3 length, E5 ceiling, E6 floor. Flags a synthetic reward-hack scenario.
-  - [x] T30.1 E1 jump · [x] T30.2 E3 length · [x] T30.3 E5 ceiling · [x] T30.4 E6 floor · [x] T30.5 synthetic reward-hack test
-- [x] **T31** Journey ledger + trends. Per-field, per-slice trend lines over runs.
-- [x] **T32** Self-canary. Detects its own degradation on a fixed known-answer set.
+- [x] **T27** Readiness gate + pending queue rendering — `summary.md` §4: "needs N, have M" per record.
+- [x] **T28** Noise floor across repeat runs — `evalloop/stats/noise.py`, `judge_delta` (2026-11-20). C:107:
+  a change is real only past 2× the run-to-run SD **and** when the paired CI agrees; fewer than k = 5
+  runs (C:103) is "not enough runs". ⚠ Library only: nothing in the session produces repeat runs yet.
+- [x] **T29** Per-item diff report — `summary.md` §3 lists regressions, improvements and changed
+  failure kinds since the previous run.
+- [x] **T30** Diagnostics: E1 jump, E3 length, E5 ceiling, E6 floor; synthetic reward-hack test.
+- [x] **T31** Journey ledger + trends. ⚠ Its 1-SD trend threshold is a display heuristic, not C3's
+  rule (docstring corrected 2026-11-20).
+- [x] **T32** Self-canary.
 
 ### 🔒 GATE 3
-- [ ] Refuses to report a noise-level change as a win; catches a planted reward hack.
+- [ ] Refuses to report a noise-level change as a win; catches a planted reward hack. **The pieces are
+  tested; a human sign-off on a live demonstration is outstanding.**
 
 ---
 
 # MILESTONE 4 — Judge & Second Situation
 
-- [x] **T33** Judge grader: single-criterion, named categories, reasoning-first (2d)
-- [x] **T34** Cross-family hard assertion in router (0.5d)
-- [x] **T35** Position swap + flip-rate tracking (1d). Unreliable above 10–15% flip rate.
-- [x] **T36** Calibration set + Cohen's kappa + `kappa_manual ≥ 0.6` runtime gate (2d)
-  - [x] T36.1 Collect **150–200** human gold labels, with **at least 50 fail cases** (F:27, F:36) · [x] T36.2 kappa calc · [x] T36.3 runtime gate (κ ≥ 0.6 to use, ≥ 0.8 to gate; flip rate > 10–15% unreliable — read these from `rule_of_thumb`, not `requires`)
-- [x] **T37** Summarization situation: faithfulness + length companion (2d)
+- [x] **T33** Judge grader: single-criterion, named categories, reasoning-first
+- [x] **T34** Cross-family hard assertion in router
+- [x] **T35** Position swap + flip-rate tracking
+- [x] **T36** Calibration set + Cohen's kappa + runtime gate
+- [x] **T37** Summarization situation: faithfulness + length companion
+- ⚠ Library only: the M4 judge is not yet the one the RAG faithfulness gate uses (that still takes a
+  judge double, EL-312), and no live judge model is configured.
 
 ### 🔒 GATE 4 *(inferred)*
-- [ ] Summarization judged end-to-end by a calibrated cross-family judge, reusing earlier components unchanged.
+- [ ] Summarization judged end-to-end by a calibrated cross-family judge. **Needs a second model
+  family's API key and 150–200 human gold labels (F:27); neither exists yet.**
 
 ---
 
 # MILESTONE 5 — Reach
 
-- [ ] **T38** MCP client (3–5d)
-- [ ] **T39** Connectors: GitHub → DB → Databricks (2d each)
-- [ ] **T40** Node language adapter (1d)
-- [ ] **T41** CI surface + PR comments (2d)
-- [ ] **T42** Extraction situation + perturbation engine (1w)
-- [ ] **T43** Agents: resettable env, trace capture, pass^k (2–3w)
+- [x] **T38** MCP client — Track V, EL-301 (protocol core) and EL-307 (client connector).
+- [~] **T39** Connectors — databases done in Track V (SQLite, Postgres/MySQL via CLI EL-308, Qdrant
+  EL-309, files + prompt registry EL-310). **GitHub and Databricks not built.** Live connect proven
+  only against SQLite and a loopback Qdrant stand-in.
+- [ ] **T40** Node language adapter
+- [ ] **T41** CI surface + PR comments
+- [~] **T42** Extraction situation + perturbation engine — extraction grading done (EL-208, `extraction`
+  spec). **Perturbation engine not built.**
+- [ ] **T43** Agents: resettable env, trace capture, pass^k — detection, an end-state spec (EL-314) and a
+  behaviour spec exist; the resettable-env harness and trajectory capture do not.
+
+### Track V (connectors) — built ahead of plan
+- [x] EL-301 … EL-314, each with a report. SQL work since: queries read from `.env` and `.sql` files,
+  original results recorded and a changed answer flagged, `evalloop sql check|accept` (2026-11-20).
+- [ ] 🔒 **Gate V** (EL-315) — packet refreshed 2026-11-06, **awaiting human sign-off**.
 
 ---
 
 ## Next action
+**As of 2026-11-20 the build is through M4 plus Track V, and every gate is waiting on a human.**
+`pytest`: 1836 passed, 2 skipped, 0 failed · `mypy --strict evalloop/`: clean (102 files).
+
+What is left, in order of what it unblocks:
+1. **Sign-offs only a human can give:** Gate 0 (20 rendered plans + the 15 open rulings below), Gate 1,
+   Gate V, then Gates 2–4. Nothing downstream should be called "done" before Gate 0.
+2. **Wiring, small:** T19–T22 into the session loop; the M4 judge into the RAG faithfulness gate; repeat
+   runs so `judge_delta` has data. A1's `float_tolerance` is now read from its record; its `timeout`
+   (A:37, 10 s per query) is not yet applied: `check --wall-seconds` (default 30) caps a whole pytest run,
+   which is a different limit, and the SQL grader should take A:37's value.
+3. **M5 build:** T40 Node adapter, T41 CI + PR comments, T42 perturbation engine, T39 GitHub and
+   Databricks connectors, T43 agent harness (the largest: 2–3 weeks in PLAN).
+
+*(superseded, 2026-11-20)* The text below predates M1–M4 and Track V being built.
+
 🔒 **GATE 0 — a human reads the 20 rendered plans.** `M0 is code-complete.` `PLAN.md` §5: "Human reads all 20 rendered plans and agrees with every one. Fix anything disputed before M1." The artifact is **`GATE0-RENDERED-PLANS.md`** (20 plans, 301 lines) and a test keeps it current.
 
 Read `S23-REPORT.md` §3 and §4 alongside it: three of `PLAN.md` §5's six sanity queries do not behave as `PLAN.md` says, and three properties of the render will surprise anyone who has only read the mock.
