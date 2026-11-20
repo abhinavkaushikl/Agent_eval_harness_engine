@@ -11,6 +11,10 @@ folder — ``*.eval.json`` with a ``kind``:
               a ``.sql`` file, to test the query the app really uses, so the spec never goes stale
               when the query changes;
 * ``rag``   — recall@k over the passages each query actually retrieved, with a Wilson CI (EL-312);
+* ``qa``    — short factual answers against the accepted answers listed per item, normalised
+              (Indian amounts, dates, durations) or matched exactly as identifiers (A3, EL-208);
+* ``extraction`` — structured output validated against a JSON Schema, then scored field by field
+              with a comparator per field type, blank kept apart from wrong (A5, EL-208);
 * ``agent`` — verify the real end state of a scratch database against checks, ignoring the agent's
               own claim (EL-314);
 * ``agent_behavior`` — for an agent with no external end state (a chat/tool agent), run its loop
@@ -47,6 +51,15 @@ from evalloop.grade.end_state import (
 )
 from evalloop.grade.rag_recall import RecallQuery, measure_recall_at_k
 from evalloop.grade.dbcheck import ENV_FILES, env_value
+from evalloop.stats.proportions import wilson_interval
+from evalloop.grade.deterministic import (
+    FieldKind,
+    FieldSpec,
+    IdentifierKind,
+    grade_answer,
+    grade_record,
+    summarize_records,
+)
 from evalloop.grade.sql_execution import Snapshot, build_snapshot, grade_sql, grade_sql_rows
 from evalloop.grade.trajectory import (
     BehaviourCheck,
@@ -114,11 +127,15 @@ def grade_spec_file(path: str | Path) -> SpecResult:
         return _grade_sql_spec(raw, base=p.parent)
     if kind == "rag":
         return _grade_rag_spec(raw)
+    if kind == "qa":
+        return _grade_qa_spec(raw)
+    if kind == "extraction":
+        return _grade_extraction_spec(raw, base=p.parent)
     if kind == "agent":
         return _grade_agent_spec(raw)
     if kind == "agent_behavior":
         return _grade_agent_behaviour_spec(raw, base=p.parent)
-    raise SpecError(f"{p.name}: unknown kind {kind!r}; expected 'sql', 'rag', 'agent' or 'agent_behavior'")
+    raise SpecError(f"{p.name}: unknown kind {kind!r}; expected 'sql', 'rag', 'qa', 'extraction', 'agent' or 'agent_behavior'")
 
 
 # -- SQL -------------------------------------------------------------------------------
@@ -302,6 +319,117 @@ def _grade_rag_spec(data: dict[str, object]) -> SpecResult:
                 f"{recall.total_gold} gold passages cannot say which side recall is on; add labelled queries"
             )
     return SpecResult("rag", "rag_answer", (SpecCase(f"recall@{k}", verdict, detail),))
+
+
+# -- qa and extraction: the deterministic rung (A3, A5) ---------------------------------
+
+def _identifier_kind(raw: object, where: str) -> IdentifierKind | None:
+    if raw is None:
+        return None
+    try:
+        return IdentifierKind(str(raw).lower())
+    except ValueError:
+        raise SpecError(f"{where}: unknown identifier {raw!r}; expected one of {', '.join(k.value for k in IdentifierKind)}") from None
+
+
+def _with_wilson(cases: list[SpecCase], passed: int, decided: int, label: str) -> None:
+    """C1, both records' companion: the pass rate with its Wilson interval, as its own line."""
+    if decided:
+        ci = wilson_interval(passed, decided)
+        cases.append(SpecCase(label, "inconclusive",
+                              f"{passed}/{decided} = {ci.estimate:.1%}, 95% Wilson CI [{ci.lower:.1%}, {ci.upper:.1%}] (C1)"))
+
+
+def _grade_qa_spec(data: dict[str, object]) -> SpecResult:
+    items = _require(data, "items", "qa")
+    if not isinstance(items, list) or not items:
+        raise SpecError("qa spec 'items' must be a non-empty list")
+    cases: list[SpecCase] = []
+    for i, item in enumerate(items):
+        if not isinstance(item, dict) or "output" not in item or "accepted" not in item:
+            raise SpecError(f"qa item {i} needs 'output' and 'accepted' (a list of the right answers for that item)")
+        accepted = item["accepted"]
+        if not isinstance(accepted, list) or not accepted:
+            raise SpecError(f"qa item {i}: 'accepted' lists every right answer for this item (A:110), at least one")
+        grade = grade_answer(
+            str(item["output"]), [str(a) for a in accepted],
+            identifier=_identifier_kind(item.get("identifier"), f"qa item {i}"),
+            pattern=str(item["pattern"]) if item.get("pattern") is not None else None,
+            multi_word=bool(item.get("multi_word", False)),
+        )
+        cases.append(SpecCase(str(item.get("question", f"item {i + 1}")), grade.verdict.value, grade.detail))
+    _with_wilson(cases, sum(c.verdict == "passed" for c in cases), sum(c.verdict != "inconclusive" for c in cases),
+                 "normalised exact match rate")
+    return SpecResult("qa", "qa_answer", tuple(cases))
+
+
+def _field_spec(raw: object, where: str) -> FieldSpec:
+    if not isinstance(raw, dict) or "name" not in raw or "kind" not in raw:
+        raise SpecError(f"{where} needs 'name' and 'kind'")
+    try:
+        kind = FieldKind(str(raw["kind"]))
+    except ValueError:
+        raise SpecError(f"{where}: unknown kind {raw['kind']!r}; expected one of {', '.join(k.value for k in FieldKind)}") from None
+    items = raw.get("item_fields", [])
+    if not isinstance(items, list):
+        raise SpecError(f"{where}: 'item_fields' must be a list")
+    try:
+        return FieldSpec(
+            name=str(raw["name"]), kind=kind, identifier=_identifier_kind(raw.get("identifier"), where),
+            pattern=str(raw["pattern"]) if raw.get("pattern") is not None else None,
+            must_be_right=bool(raw.get("must_be_right", False)),
+            item_fields=tuple(_field_spec(sub, f"{where}.item_fields[{j}]") for j, sub in enumerate(items)),
+        )
+    except ValueError as exc:
+        raise SpecError(f"{where}: {exc}") from exc
+
+
+def _grade_extraction_spec(data: dict[str, object], *, base: Path) -> SpecResult:
+    raw_fields = _require(data, "fields", "extraction")
+    if not isinstance(raw_fields, list) or not raw_fields:
+        raise SpecError("extraction spec 'fields' must be a non-empty list of {name, kind}")
+    contract = [_field_spec(f, f"extraction field {i}") for i, f in enumerate(raw_fields)]
+    schema = data.get("schema")
+    if isinstance(schema, str):
+        try:
+            schema = json.loads((base / schema).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise SpecError(f"extraction spec: cannot read schema {schema} ({exc})") from exc
+    if schema is not None and not isinstance(schema, dict):
+        raise SpecError("extraction spec 'schema' must be a JSON Schema object or a path to one")
+    items = _require(data, "items", "extraction")
+    if not isinstance(items, list) or not items:
+        raise SpecError("extraction spec 'items' must be a non-empty list of {output, reference}")
+    grades = []
+    for i, item in enumerate(items):
+        if not isinstance(item, dict) or "output" not in item or not isinstance(item.get("reference"), dict):
+            raise SpecError(f"extraction item {i} needs 'output' and a 'reference' object")
+        grades.append(grade_record(item["output"], item["reference"], contract, schema=schema))
+    summary = summarize_records(grades)
+    cases: list[SpecCase] = []
+    if summary.schema_valid is not None:
+        bad = [f"item {i + 1}: {g.schema_errors[0]}" for i, g in enumerate(grades) if g.schema_errors]
+        ci = summary.schema_valid
+        what = "valid against the schema" if schema is not None else "parsed as a JSON object (no schema given)"
+        cases.append(SpecCase("schema validity" if schema is not None else "parses", "failed" if bad else "passed",
+                              f"{ci.estimate:.0%} {what}, Wilson CI [{ci.lower:.0%}, {ci.upper:.0%}]"
+                              + (f"; first: {bad[0]}" if bad else "") + " (a parse failure is a formatting bug, A:182)"))
+    gated = {spec.name for spec in contract if spec.must_be_right}
+    for fs in summary.fields:
+        first = next((f.detail for g in grades for f in g.fields
+                      if f.name == fs.name and f.status.value in ("wrong", "blank")), "")
+        verdict = "failed" if fs.wrong or fs.blank else "inconclusive" if fs.inconclusive else "passed"
+        acc = (f"{fs.accuracy.estimate:.0%} correct, Wilson CI [{fs.accuracy.lower:.0%}, {fs.accuracy.upper:.0%}]"
+               if fs.accuracy is not None else "undecided")
+        cases.append(SpecCase(
+            f"{fs.name}{' (must be right)' if fs.name in gated else ''}", verdict,
+            f"{acc}; {fs.wrong} wrong, {fs.blank} blank, {fs.inconclusive} undecided of {fs.n}" + (f"; first: {first}" if first else ""),
+        ))
+    if summary.whole_object is not None:
+        w = summary.whole_object
+        cases.append(SpecCase("whole object", "inconclusive",
+                              f"{w.estimate:.0%} of objects fully right; the per-field lines say where to look (A5)"))
+    return SpecResult("extraction", "structured_extraction", tuple(cases))
 
 
 # -- agent -----------------------------------------------------------------------------
