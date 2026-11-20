@@ -61,6 +61,16 @@ from evalloop.stats.compare import (
     paired_permutation_test,
     permutation_p_value,
 )
+from evalloop.stats.noise import (
+    RUNS_FOR_DECISION,
+    RUNS_FOR_ITERATION,
+    SD_MULTIPLE,
+    DeltaJudgement,
+    DeltaVerdict,
+    ItemStability,
+    classify_items,
+    judge_delta,
+)
 from evalloop.stats.power import (
     NoiseFloor,
     noise_floor,
@@ -94,6 +104,14 @@ from evalloop.stats.resample import (
 
 __all__ = [
     "CHI_SQUARE_MIN_DISCORDANT",
+    "RUNS_FOR_DECISION",
+    "RUNS_FOR_ITERATION",
+    "SD_MULTIPLE",
+    "DeltaJudgement",
+    "DeltaVerdict",
+    "ItemStability",
+    "classify_items",
+    "judge_delta",
     "DEFAULT_ALPHA",
     "DEFAULT_CONFIDENCE",
     "DEFAULT_RESAMPLES",

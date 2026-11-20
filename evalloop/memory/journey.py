@@ -13,14 +13,16 @@ When no slicing is needed, ``slice_id`` is ``""`` (the whole-run aggregate).
 
 What a trend is
 ---------------
-* **up** -- the last value is above the mean of the prior values.
-* **down** -- the last value is below the mean of the prior values.
+* **up** -- the last value is more than one SD above the mean of all the values.
+* **down** -- the last value is more than one SD below that mean.
 * **flat** -- the last value is within one SD of the mean (or SD is zero).
 * **insufficient** -- fewer than 3 data points; no trend can be stated.
 
-The threshold (1 SD) is not invented: it corresponds to the noise-floor
-principle (C3) that a change within the run-to-run SD is noise.  The noise floor
-itself uses the sample SD (n-1); we do the same here.
+The SD is the sample SD (n-1), the noise floor's convention. **The 1-SD threshold is a display
+heuristic for a direction, not a methodology threshold**: the corpus prints no rule for a trend
+across versions. Its rule for whether a change is *real* is C:107's, "larger than about 2× the
+run-to-run SD *and* the paired CI (B1) agrees", over repeat runs of one configuration; that is
+:func:`evalloop.stats.noise.judge_delta`, and a trend here is never a claim that something improved.
 """
 
 from __future__ import annotations
