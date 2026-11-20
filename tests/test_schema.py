@@ -18,16 +18,20 @@ import pytest
 
 from evalloop.registry.schema import (
     FIELD_NAMES,
+    Bound,
     Cost,
     Gate,
+    Parameter,
+    ParameterRole,
     RecordType,
     SchemaError,
+    Supplier,
     TechniqueRecord,
 )
 from evalloop.vocab import Situation, Tool
 
 #: CLAUDE.md section 6's field table, in order, with domain_scenario after
-#: worked_example per EL-011. A drift tripwire: the schema and the doc agree.
+#: worked_example per EL-011 and parameters after rule_of_thumb per EL-015. A drift tripwire: the schema and the doc agree.
 EXPECTED_FIELDS = (
     "id",
     "section",
@@ -49,6 +53,7 @@ EXPECTED_FIELDS = (
     "worked_example",
     "domain_scenario",
     "rule_of_thumb",
+    "parameters",
     "source_ref",
     "extraction_notes",
 )
@@ -77,6 +82,7 @@ def _record(**overrides: Any) -> TechniqueRecord:
         "worked_example": "500 claims: b = 40, c = 65. chi-square = 5.49, p = 0.019.",
         "domain_scenario": "**Insurance**: old vs new fraud-flag classifier on 500 claims",
         "rule_of_thumb": "b + c < 25 -> exact binomial instead",
+        "parameters": None,
         "source_ref": "master lookup, section B",
         "extraction_notes": None,
     }
@@ -130,9 +136,9 @@ def test_record_type_docstring_states_the_assignment_rule() -> None:
 # --------------------------------------------------------------------------
 
 
-def test_has_exactly_the_twenty_two_fields_of_claude_md_section_6() -> None:
+def test_has_exactly_the_twenty_three_fields_of_claude_md_section_6() -> None:
     assert FIELD_NAMES == EXPECTED_FIELDS
-    assert len(FIELD_NAMES) == 22
+    assert len(FIELD_NAMES) == 23
 
 
 def test_every_field_is_required_so_a_missing_one_cannot_default_silently() -> None:
@@ -367,3 +373,56 @@ def test_the_valid_record_is_valid() -> None:
 def test_schema_error_is_a_value_error_so_the_loader_can_aggregate() -> None:
     with pytest.raises(ValueError):
         _record(source_ref="")
+
+
+# --------------------------------------------------------------------------
+# parameters (EL-015): a grader's corpus numbers, on its own record
+# --------------------------------------------------------------------------
+
+
+def _parameter(**overrides: Any) -> Parameter:
+    base: dict[str, Any] = {
+        "value": 25, "unit": "pair", "role": ParameterRole.setting, "bound": Bound.min, "metric": None,
+        "scope": None, "supplied_by": Supplier.corpus, "source_ref": "B-comparing-two-things.md § B3",
+        "quote": "at least 25 discordant pairs",
+    }
+    base.update(overrides)
+    return Parameter(**base)
+
+
+def test_parameters_null_means_not_inventoried_and_a_map_is_frozen() -> None:
+    assert _record().parameters is None
+    record = _record(parameters={"min_discordant": _parameter()})
+    assert record.parameters is not None and record.parameters["min_discordant"].value == 25
+    with pytest.raises(TypeError):
+        record.parameters["x"] = _parameter()  # type: ignore[index]
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"value": None}, "null if and only if supplied_by is grant"),
+        ({"supplied_by": Supplier.grant}, "null if and only if supplied_by is grant"),
+        ({"value": (5, 1)}, "low first"),
+        ({"role": ParameterRole.bar, "metric": None}, "a bar has a bound and a metric"),
+        ({"metric": "p_value"}, "metric is for role bar only"),
+        ({"role": ParameterRole.audit}, "an audit has no bound"),
+        ({"quote": " "}, "quote is empty"),
+        ({"value": True}, "never a boolean"),
+    ],
+)
+def test_a_broken_parameter_is_refused(overrides: dict[str, Any], message: str) -> None:
+    with pytest.raises(SchemaError, match=message):
+        _record(parameters={"min_discordant": _parameter(**overrides)})
+
+
+def test_a_bar_must_bound_a_metric_the_record_produces() -> None:
+    bar = _parameter(role=ParameterRole.bar, bound=Bound.max, metric="p_value")
+    assert _record(parameters={"max_p": bar}).parameters is not None
+    with pytest.raises(SchemaError, match="not in this record's produces"):
+        _record(parameters={"max_p": _parameter(role=ParameterRole.bar, bound=Bound.max, metric="flip_rate")})
+
+
+def test_a_parameter_name_is_snake_case() -> None:
+    with pytest.raises(SchemaError, match="snake_case"):
+        _record(parameters={"MinPairs": _parameter()})

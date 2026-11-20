@@ -58,6 +58,7 @@ def _record(
         "worked_example": "1 item, 1 number",
         "domain_scenario": "**Testing**: a hand-built record",
         "rule_of_thumb": None,
+        "parameters": None,
         "source_ref": "hand-built, tests/test_query.py",
         "extraction_notes": None,
     }

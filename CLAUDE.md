@@ -187,6 +187,7 @@ Verify both against the sources. Add members **only** if genuinely missing, and 
 | worked_example | str | concrete figures from source — **must contain a digit** |
 | domain_scenario | str \| None | the sixth lookup column: the named deployment scenario, verbatim including its `**<Domain>**:` prefix (decision `decisions/EL-011-sixth-column-mapping.md`). No digit rule; the planner never reads it |
 | rule_of_thumb | str \| None | any stated formula, verbatim |
+| parameters | Mapping[str, Parameter] \| None | the corpus numbers a grader applies (tolerance, cap, pass threshold, audit size, trust bar), each with unit, role, bound, `source_ref` and verbatim quote. `null` = not inventoried yet; a map is complete (decision `decisions/EL-015-grader-config-home.md`) |
 | source_ref | str | `filename § subsection` |
 | extraction_notes | str \| None | anything ambiguous |
 

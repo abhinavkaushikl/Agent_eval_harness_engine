@@ -57,6 +57,7 @@ C1_wilson_ci:
     default. Compare the interval with the decision threshold - if the whole CI
     is above the bar, ship; if the whole CI is below, no; if it straddles the
     bar, you need more data
+  parameters: null
   source_ref: C-deciding-whether-a-result-is-real.md § C1
   extraction_notes: >-
     THE ONE ROW THAT DOES NOT MAP. Its Situation cell is "Any score, ever" -
@@ -107,6 +108,7 @@ C2_power_analysis:
     n ≈ 16·p(1−p)/δ² per arm. Paired (McNemar):
     n ≈ (1.96·√d + 0.84·√(d − δ²))² / δ², where d is the expected share of
     discordant items
+  parameters: null
   source_ref: C-deciding-whether-a-result-is-real.md § C2
   extraction_notes: >-
     "Before running the eval" maps to two lifecycle members, pre_development
@@ -162,6 +164,7 @@ C3_repeat_runs:
     Run k = 5 for decisions and k = 3 for daily iteration. Only call a
     difference real if it is larger than about 2× the run-to-run SD and the
     paired CI agrees
+  parameters: null
   source_ref: C-deciding-whether-a-result-is-real.md § C3
   extraction_notes: >-
     THE NOISE FLOOR IS k ≥ 5, NOT "3-5 RUNS", and this is the stage's second
@@ -216,6 +219,7 @@ C4_near_bounds_interval:
     Rule of three: 0 failures in n items → the true failure rate is ≤ 3/n at
     95% confidence. Turned around to size a safety eval, claiming ≤ 0.1% needs
     3,000 clean items and ≤ 0.01% needs 30,000
+  parameters: null
   source_ref: C-deciding-whether-a-result-is-real.md § C4
   extraction_notes: >-
     Not merged with C1 although both produce a Wilson interval: separate rows
@@ -266,6 +270,7 @@ C5_multiple_comparisons:
     0.05 / k. Holm is uniformly better: sort the p-values, compare the smallest
     with 0.05/k, the next with 0.05/(k−1), and so on. For exploration, use BH
     at q = 0.10
+  parameters: null
   source_ref: C-deciding-whether-a-result-is-real.md § C5
   extraction_notes: >-
     Type is genuinely arguable, as S10 noted. The row reads as a `constraint` -
@@ -313,6 +318,7 @@ C6_permutation_test:
     Use 10,000 shuffles; the smallest p-value you can report is 1/10,000. Use
     the median or a 10% trimmed mean for heavy tails and the mean when the
     tails are light, and report p95 or p99 separately
+  parameters: null
   source_ref: C-deciding-whether-a-result-is-real.md § C6
   extraction_notes: >-
     The Situation cell is "You don't trust the test's assumptions", which is

@@ -61,7 +61,7 @@ are stable across runs and filesystems.
 How much is aggregated, honestly
 --------------------------------
 Everything this module checks is aggregated: every file is read, every record
-in it is built, and within a record every one of the 21 body fields is checked
+in it is built, and within a record every one of the 22 body fields is checked
 for presence, type and vocabulary before anything is reported. What is *not*
 aggregated is the semantic layer: ``TechniqueRecord.__post_init__`` raises on
 the first rule it fails, so a record with two semantic violations (say an empty
@@ -85,11 +85,17 @@ from evalloop.registry import format as record_format
 from evalloop.registry.format import FormatError, Node
 from evalloop.registry.schema import (
     FIELD_NAMES,
+    PARAMETER_FIELDS,
     RECORD_ID,
+    Bound,
     Cost,
     Gate,
+    Parameter,
+    ParameterRole,
+    ParameterValue,
     RecordType,
     SchemaError,
+    Supplier,
     TechniqueRecord,
 )
 from evalloop.vocab import Situation, Tool, parse_situation, parse_tool
@@ -112,7 +118,7 @@ RECORD_SUFFIX = ".yaml"
 #: absolute user path (``CLAUDE.md`` section 3). Empty until EL-110.
 RECORDS_DIR = Path(__file__).resolve().parent / "records"
 
-#: The 21 fields a record *body* must carry: schema order, minus ``id``, which
+#: The 22 fields a record *body* must carry: schema order, minus ``id``, which
 #: is the top-level key. Derived from the schema so the two cannot drift.
 BODY_FIELDS: tuple[str, ...] = tuple(name for name in FIELD_NAMES if name != "id")
 
@@ -121,6 +127,9 @@ _RECORD_TYPES: Mapping[str, RecordType] = MappingProxyType(
 )
 _GATES: Mapping[str, Gate] = MappingProxyType({member.value: member for member in Gate})
 _COSTS: Mapping[str, Cost] = MappingProxyType({member.value: member for member in Cost})
+_ROLES: Mapping[str, ParameterRole] = MappingProxyType({m.value: m for m in ParameterRole})
+_BOUNDS: Mapping[str, Bound] = MappingProxyType({m.value: m for m in Bound})
+_SUPPLIERS: Mapping[str, Supplier] = MappingProxyType({m.value: m for m in Supplier})
 
 _EnumT = TypeVar("_EnumT", bound=StrEnum)
 _VocabT = TypeVar("_VocabT", Situation, Tool)
@@ -343,6 +352,8 @@ def _convert(field: _Field, value: Node) -> Any:
         return _as_optional_int(field, value)
     if field.name == "requires":
         return _as_requires(field, value)
+    if field.name == "parameters":
+        return _as_parameters(field, value)
     if field.name == "gates":
         return _as_gate(field, value)
     if field.name == "analysis_cost":
@@ -462,6 +473,63 @@ def _as_requires(field: _Field, value: Node) -> Mapping[str, int | float | bool]
                 f"{_describe(threshold)}. A threshold with no number in the source "
                 "is null in the source field, never a guess"
             )
+    return out
+
+
+def _as_parameters(field: _Field, value: Node) -> Mapping[str, Parameter] | None:
+    """EL-015: ``null`` (not inventoried yet) or a block map of complete entries, each checked in full."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        field.fail(f"must be null or an indented block of named entries, not {_describe(value)}")
+        return None
+    out: dict[str, Parameter] = {}
+    for name, entry in value.items():
+        where = _Field(field.file, field.record_id, f"parameters.{name}", field.problems)
+        if not isinstance(entry, dict):
+            where.fail(f"must be an indented block of the {len(PARAMETER_FIELDS)} parameter keys, not {_describe(entry)}")
+            continue
+        before = len(field.problems)
+        for unknown in sorted(set(entry) - set(PARAMETER_FIELDS)):
+            where.fail(f"unknown key {unknown!r}; an entry carries exactly {', '.join(PARAMETER_FIELDS)}")
+        for key in PARAMETER_FIELDS:
+            if key not in entry:
+                where.fail(f"{key}: missing; every key is required, as for records")
+        if len(field.problems) > before:
+            continue
+        raw_value = entry["value"]
+        parsed: ParameterValue
+        if isinstance(raw_value, list):
+            parsed = tuple(raw_value)  # type: ignore[assignment]  # checked by Parameter.problems()
+        elif raw_value is None or isinstance(raw_value, (int, float, str)):
+            parsed = raw_value
+        else:
+            where.fail(f"value must be a number, text, a [low, high] range or null, not {_describe(raw_value)}")
+            continue
+        role = _as_member(_Field(field.file, field.record_id, f"parameters.{name}.role", field.problems),
+                          entry["role"], _ROLES, "parameter role")
+        supplied = _as_member(_Field(field.file, field.record_id, f"parameters.{name}.supplied_by", field.problems),
+                              entry["supplied_by"], _SUPPLIERS, "supplier")
+        bound = None if entry["bound"] is None else _as_member(
+            _Field(field.file, field.record_id, f"parameters.{name}.bound", field.problems), entry["bound"], _BOUNDS, "bound")
+        texts: dict[str, str | None] = {}
+        for key in ("unit", "source_ref", "quote", "metric", "scope"):
+            raw = entry[key]
+            if raw is None and key in ("metric", "scope"):
+                texts[key] = None
+            elif isinstance(raw, str):
+                texts[key] = raw
+            else:
+                where.fail(f"{key} must be text{' or null' if key in ('metric', 'scope') else ''}, not {_describe(raw)}")
+        if len(field.problems) > before or role is None or supplied is None:
+            continue
+        parameter = Parameter(
+            value=parsed, unit=texts["unit"] or "", role=role, bound=bound, metric=texts["metric"],
+            scope=texts["scope"], supplied_by=supplied, source_ref=texts["source_ref"] or "", quote=texts["quote"] or "",
+        )
+        for problem in parameter.problems():
+            where.fail(problem)
+        out[name] = parameter
     return out
 
 

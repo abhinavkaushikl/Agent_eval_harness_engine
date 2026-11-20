@@ -28,6 +28,7 @@ A2_end_state_verification:
     17 pts were false claims of success
   domain_scenario: '**Insurance**: the policy-servicing agent says "nominee updated". Read the nominee field in the policy admin system'
   rule_of_thumb: null
+  parameters: null
   source_ref: A-choosing-how-to-grade.md § A2
   extraction_notes: null
 
@@ -55,6 +56,7 @@ A1_execution_based:
     was all equivalent rewrites
   domain_scenario: '**Fintech**: NL-to-SQL over a UPI transaction warehouse. For "total refunds above ₹5,000 in Q2", compare result sets on a frozen snapshot'
   rule_of_thumb: if a line of code can check it, a line of code should check it
+  parameters: null
   source_ref: A-choosing-how-to-grade.md § A1
   extraction_notes: >-
     Mutation testing ("if the mutant still passes more than 5% of the time")

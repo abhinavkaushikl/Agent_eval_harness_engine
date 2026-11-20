@@ -82,6 +82,7 @@ I1_ci_regression_gate:
     every PR runs the eval, and the merge is blocked on an aggregate drop or
     any must-pass failure; set the aggregate tolerance from the A/A noise band,
     for example "block if more than 2 points below baseline"
+  parameters: null
   source_ref: I-production.md § I1
   extraction_notes: >-
     gates STATED, I:33: "the merge is blocked if the aggregate drops beyond a
@@ -126,6 +127,7 @@ I2_split_deterministic_statistical:
     evals run 3× and fail only when the 3-run mean falls below baseline minus
     tolerance, with the tolerance at about 2× the A/A SD; above a 5% false-fail
     rate, widen the tolerance or add runs
+  parameters: null
   source_ref: I-production.md § I2
   extraction_notes: >-
     THE RECORD WHERE `gates` RUNS OUT OF ROOM. I:68 says the deterministic
@@ -169,6 +171,7 @@ I3_error_analysis:
     read failures, tag root causes, and sort by frequency; sample about 100 at
     random from the last 2-4 weeks, cluster into 5-10 categories, and repeat
     monthly
+  parameters: null
   source_ref: I-production.md § I3
   extraction_notes: >-
     gates NOT STATED by the source. Error analysis produces an ordering of
@@ -211,6 +214,7 @@ I4_pinned_versions_canary:
   rule_of_thumb: >-
     run a fixed 100-item set daily and alert when the result falls > 3 SD below
     the 30-day mean; 2 SD fires too often and 4 SD misses real shifts
+  parameters: null
   source_ref: I-production.md § I4
   extraction_notes: >-
     gates STATED, I:145: "> 3 SD below the 30-day mean" is a statistical
@@ -250,6 +254,7 @@ I5_sampled_online_eval:
   rule_of_thumb: >-
     judge a uniform random 1-2% of traffic, and track thumbs, escalation,
     re-ask and abandonment rates on 100%
+  parameters: null
   source_ref: I-production.md § I5
   extraction_notes: >-
     gates NOT STATED. The row says the escalation rate is "tracked as a
@@ -292,6 +297,7 @@ I6_business_metric_guardrails:
     pick one primary KPI with a ₹ value and 2-3 guardrail metrics that must not
     get worse; price the KPI as containment × volume × cost of a
     human-handled contact
+  parameters: null
   source_ref: I-production.md § I6
   extraction_notes: >-
     gates CHANGED from `false` to `absolute` by this stage, and it is the one
@@ -336,6 +342,7 @@ I7_pre_registered_ab:
     fix the primary metric, n and duration *before* launch, then read it once;
     n per arm ≈ 16·p(1−p)/δ², so detecting 40% → 41% needs ≈ 38,000 sessions
     per arm
+  parameters: null
   source_ref: I-production.md § I7
   extraction_notes: >-
     gates STATED: pre-registration plus a single read is a statistical gate.
@@ -379,6 +386,7 @@ I8_eval_set_from_logs:
     sample real traffic by intent, language and difficulty, then add every past
     incident and 10-20% adversarial items; hold out 20% that nobody tunes
     against, and refresh quarterly
+  parameters: null
   source_ref: I-production.md § I8
   extraction_notes: >-
     gates NOT STATED, recorded as `false` and reported. This is the remedy E5
@@ -424,6 +432,7 @@ I9_shadow_then_canary:
     10% → 50% → 100% with rollback triggers defined before starting - for
     example escalation +1 point, error rate above 0.5%, any must-pass canary
     item failing
+  parameters: null
   source_ref: I-production.md § I9
   extraction_notes: >-
     gates STATED, I:310: "Define rollback triggers before starting" makes this

@@ -56,6 +56,7 @@ D1_pr_curve_never_accuracy:
     To see k positives at prevalence π, you need about k/π random samples - 100
     frauds at 0.3% needs 33,000 random transactions, which is why you enrich.
     PR-AUC's baseline equals the prevalence, so report PR-AUC alongside it
+  parameters: null
   source_ref: D-rare-events.md § D1
   extraction_notes: >-
     Typed `constraint`, not `metric`, on two authorities: the deep-dive title
@@ -120,6 +121,7 @@ D2_precision_at_floor:
     Precision_deployed = TPR·π / (TPR·π + FPR·(1−π)), where π is the real-world
     prevalence. A 96% precision measured on a 50/50 enriched set can be 9% in
     production
+  parameters: null
   source_ref: D-rare-events.md § D2
   extraction_notes: >-
     The Example's "precision ≥ 95%" and "60% recall" are this scenario's agreed
@@ -170,6 +172,7 @@ D3_average_precision:
     Compare AP with bootstrap CIs - two APs 0.03 apart on 150 positives are
     usually a tie - then compare at candidate operating points, showing recall
     at the precision floor and at the review budget for each model
+  parameters: null
   source_ref: D-rare-events.md § D3
   extraction_notes: >-
     BOTH COMPANIONS ARE NAMED BY THE CORPUS, by section and by quantity. D:103
@@ -212,6 +215,7 @@ D4_cost_based_threshold:
     For a calibrated model, the cost-optimal threshold is
     t* = C_fp / (C_fp + C_fn). The more a miss costs relative to a false alarm,
     the lower the threshold should be
+  parameters: null
   source_ref: D-rare-events.md § D4
   extraction_notes: >-
     The only row in D whose Situation maps to two members: threshold_not_chosen
@@ -259,6 +263,7 @@ D5_red_team_asr:
   rule_of_thumb: >-
     ASR = successful attacks / attempts. Report ASR per category with Wilson
     CIs, never only the pooled ASR
+  parameters: null
   source_ref: D-rare-events.md § D5
   extraction_notes: >-
     required_tools is empty although red-teaming is laborious: the adversarial
@@ -308,6 +313,7 @@ D6_upper_bound_no_safe_headline:
   rule_of_thumb: >-
     Lead with the upper bound, not the point estimate: "≤ 0.4% at 95%", not
     "99.8% safe"
+  parameters: null
   source_ref: D-rare-events.md § D6
   extraction_notes: >-
     The second constraint in D: it forbids a reporting FORMAT rather than a

@@ -88,6 +88,7 @@ G1_component_wise_eval:
   rule_of_thumb: >-
     score the retriever and the generator separately; end-to-end accuracy ≈
     retrieval recall@k × generator accuracy given gold context
+  parameters: null
   source_ref: G-rag-systems.md § G1
   extraction_notes: >-
     Typed `metric` on what it produces (two numbers), although the Use cell
@@ -134,6 +135,7 @@ G2_oracle_context_test:
   rule_of_thumb: >-
     replace retrieval with gold passages, and tag each failure as not
     retrieved / ranked too low / misread
+  parameters: null
   source_ref: G-rag-systems.md § G2
   extraction_notes: >-
     The one diagnostic in G, and the only G row carrying a second situation
@@ -176,6 +178,7 @@ G3_faithfulness:
   rule_of_thumb: >-
     split the answer into atomic claims and check whether the context entails
     each one; faithfulness = entailed claims / total claims
+  parameters: null
   source_ref: G-rag-systems.md § G3
   extraction_notes: >-
     THE RECORD THE BUILD ORDER EXISTS FOR. AGENT.md section 5 and G:292 both
@@ -220,6 +223,7 @@ G4_ndcg:
   rule_of_thumb: >-
     discounted gain by rank position, normalised against the ideal order,
     with gains discounted by log₂(rank + 1)
+  parameters: null
   source_ref: G-rag-systems.md § G4
   extraction_notes: >-
     capture_cost is high because graded relevance needs human labelling,
@@ -267,6 +271,7 @@ G5_mrr_hit_at_k:
     MRR = mean of 1/rank of the single correct document, and Hit@k = the
     share of queries where it appears in the top k; report Hit@1, Hit@3 and
     MRR together
+  parameters: null
   source_ref: G-rag-systems.md § G5
   extraction_notes: >-
     S12 flagged a conflicts_with edge to G4 for this stage to decide, and the
@@ -310,6 +315,7 @@ G6_unanswerable_set:
     mix in questions whose answer is *not* in the corpus, typically 15-25% of
     the set, and score correct refusals; set a bar for each, for example
     false answers ≤ 5% and over-abstention ≤ 8%
+  parameters: null
   source_ref: G-rag-systems.md § G6
   extraction_notes: >-
     THREE numbers, not two. G:188 names the false-answer rate and abstention
@@ -361,6 +367,7 @@ G7_context_precision:
     measure the share of retrieved chunks that are relevant, then inject
     irrelevant chunks and re-measure; a drop of more than 5 points means the
     generator can't handle noise
+  parameters: null
   source_ref: G-rag-systems.md § G7
   extraction_notes: >-
     Gated on G1 by the instrument rather than only by the flow: G:230 injects
@@ -402,6 +409,7 @@ G8_citation_precision_recall:
     advocates
   rule_of_thumb: >-
     "Precision: does each cited passage support its sentence? Recall: is every claim cited?"
+  parameters: null
   source_ref: G-rag-systems.md § G8
   extraction_notes: >-
     Both halves kept in one record: the lookup commits to one row naming

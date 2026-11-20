@@ -60,6 +60,7 @@ def _record(
         worked_example="200 items: exact-match 41%, execution-match 68%",
         domain_scenario=None,
         rule_of_thumb=None,
+        parameters=None,
         source_ref="A-choosing-how-to-grade.md § A1",
         extraction_notes=None,
     )

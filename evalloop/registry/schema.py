@@ -1,8 +1,9 @@
 """``TechniqueRecord``: one row of the methodology, typed and validated.
 
-The 22 fields are ``CLAUDE.md`` section 6's table, in its order, with
+The 23 fields are ``CLAUDE.md`` section 6's table, in its order, with
 ``domain_scenario`` after ``worked_example`` per
-``decisions/EL-011-sixth-column-mapping.md``. Every field is required: there are
+``decisions/EL-011-sixth-column-mapping.md`` and ``parameters`` after
+``rule_of_thumb`` per ``decisions/EL-015-grader-config-home.md``. Every field is required: there are
 no defaults, so a record file missing a field fails at construction instead of
 silently acquiring a value nobody wrote. That is the same reason EL-011 gives
 for ``domain_scenario`` having no default -- silence is the failure this schema
@@ -51,7 +52,19 @@ from types import MappingProxyType
 from evalloop._compat import StrEnum
 from evalloop.vocab import Situation, Tool
 
-__all__ = ["FIELD_NAMES", "Cost", "Gate", "RecordType", "SchemaError", "TechniqueRecord"]
+__all__ = [
+    "FIELD_NAMES",
+    "PARAMETER_FIELDS",
+    "Bound",
+    "Cost",
+    "Gate",
+    "Parameter",
+    "ParameterRole",
+    "RecordType",
+    "SchemaError",
+    "Supplier",
+    "TechniqueRecord",
+]
 
 #: ``<SECTION><N>_<snake_name>``, e.g. ``A1_execution_based``. The section
 #: letter is A-J because that is what a section is; whether it agrees with the
@@ -139,6 +152,40 @@ class Cost(StrEnum):
     high = "high"
 
 
+class ParameterRole(StrEnum):
+    """What kind of number a parameter contributes (EL-015).
+
+    ``setting`` is applied every time the technique runs (a tolerance, a cap, a
+    pass threshold, a pattern). ``audit`` is how the technique checks itself (a
+    sample size, a cadence). ``bar`` bounds a metric the technique produces:
+    past it, the result is not to be trusted, or a launch is blocked.
+    """
+
+    setting = "setting"
+    audit = "audit"
+    bar = "bar"
+
+
+class Bound(StrEnum):
+    """Which side of a figure is acceptable. Bounds include their edge: "F1 ≥ 0.8" passes at 0.8."""
+
+    min = "min"  # values at or above are acceptable
+    max = "max"  # values at or below are acceptable
+
+
+class Supplier(StrEnum):
+    """Where a parameter's value comes from."""
+
+    corpus = "corpus"  # copied from the corpus
+    grant = "grant"  # named by the corpus with no number; supplied at grant time (EL-006:160)
+
+
+#: A parameter name: snake_case, as the corpus's settings are named in code.
+PARAMETER_NAME = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
+
+ParameterValue = int | float | str | tuple[int | float, int | float] | None
+
+
 class SchemaError(ValueError):
     """A record that violates the schema, naming the record and the field.
 
@@ -152,6 +199,58 @@ class SchemaError(ValueError):
         self.field = field
         self.detail = detail
         super().__init__(f"{record_id or '<no id>'}: {field}: {detail}")
+
+
+@dataclass(frozen=True)
+class Parameter:
+    """One number the corpus gives for running or judging a technique (EL-015).
+
+    Stored in the units the corpus prints (``5`` percent, not ``0.05``): a
+    consumer converts, the data never does. ``quote`` is verbatim from the
+    ``source_ref`` subsection, emphasis markers stripped, and the S17 sweep
+    checks that the value occurs in it. ``record_id`` and ``name`` are not
+    fields: a parameter is reached through its record's map, keyed by name.
+    """
+
+    value: ParameterValue
+    unit: str
+    role: ParameterRole
+    bound: Bound | None
+    metric: str | None  # role bar only: a name in the record's own ``produces``
+    scope: str | None  # the corpus's condition, verbatim, or None when unconditional
+    supplied_by: Supplier
+    source_ref: str
+    quote: str
+
+    def problems(self) -> list[str]:
+        """Every rule this entry breaks on its own; the record checks ``metric`` against ``produces``."""
+        out: list[str] = []
+        if (self.value is None) != (self.supplied_by is Supplier.grant):
+            out.append("value is null if and only if supplied_by is grant")
+        if isinstance(self.value, tuple):
+            if len(self.value) != 2 or not all(
+                isinstance(end, (int, float)) and not isinstance(end, bool) for end in self.value
+            ):
+                out.append("a range is two numbers")
+            elif self.value[0] > self.value[1]:
+                out.append(f"a range is written low first, not {self.value[0]} then {self.value[1]}")
+        if isinstance(self.value, bool):
+            out.append("a value is a number, text, a range or null, never a boolean")
+        if self.role is ParameterRole.bar:
+            if self.bound is None or self.metric is None:
+                out.append("a bar has a bound and a metric")
+        elif self.metric is not None:
+            out.append(f"metric is for role bar only, and this is {self.role}")
+        if self.role is ParameterRole.audit and self.bound is not None:
+            out.append("an audit has no bound")
+        for name in ("unit", "source_ref", "quote"):
+            if not getattr(self, name).strip():
+                out.append(f"{name} is empty")
+        return out
+
+
+#: The keys every parameter entry carries, in order. All nine are required.
+PARAMETER_FIELDS: tuple[str, ...] = tuple(field.name for field in fields(Parameter))
 
 
 @dataclass(frozen=True)
@@ -178,23 +277,31 @@ class TechniqueRecord:
     worked_example: str
     domain_scenario: str | None
     rule_of_thumb: str | None
+    parameters: Mapping[str, Parameter] | None
     source_ref: str
     extraction_notes: str | None
 
     def __post_init__(self) -> None:
         self._freeze_requires()
+        self._freeze_parameters()
         self._check_id()
         self._check_sequences_are_tuples()
         self._check_triggers()
         self._check_ladder_priority()
         self._check_worked_example()
         self._check_source_ref()
+        self._check_parameters()
 
     # -- normalisation ----------------------------------------------------
 
     def _freeze_requires(self) -> None:
         """Copy and wrap, so neither we nor the caller can mutate it later."""
         object.__setattr__(self, "requires", MappingProxyType(dict(self.requires)))
+
+    def _freeze_parameters(self) -> None:
+        """``None`` means not inventoried yet; a map is the whole inventory, frozen like ``requires``."""
+        if self.parameters is not None:
+            object.__setattr__(self, "parameters", MappingProxyType(dict(self.parameters)))
 
     # -- validation -------------------------------------------------------
 
@@ -262,6 +369,19 @@ class TechniqueRecord:
                 "source_ref",
                 "is empty; a record with no citation is an invented number with extra steps",
             )
+
+
+    def _check_parameters(self) -> None:
+        if self.parameters is None:
+            return
+        for name, parameter in self.parameters.items():
+            if not PARAMETER_NAME.match(name):
+                raise SchemaError(self.id, "parameters", f"{name!r} is not a snake_case name")
+            broken = parameter.problems()
+            if parameter.metric is not None and parameter.metric not in self.produces:
+                broken.append(f"metric {parameter.metric!r} is not in this record's produces")
+            if broken:
+                raise SchemaError(self.id, "parameters", f"{name}: {'; '.join(broken)}")
 
 
 #: The field names, in schema order. Useful to the loader and to tests that

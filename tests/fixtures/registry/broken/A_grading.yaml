@@ -28,5 +28,6 @@ A1_execution_based:
   worked_example: '200 text-to-SQL items: exact-match 41%, execution-match 68%'
   domain_scenario: null
   rule_of_thumb: null
+  parameters: null
   source_ref: A-choosing-how-to-grade.md § A1
   extraction_notes: null

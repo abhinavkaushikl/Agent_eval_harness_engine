@@ -229,3 +229,87 @@ def test_every_source_ref_resolves_in_the_corpus(
                 "record's thresholds cannot be re-checked by hand"
             )
     assert not problems, "\n".join(problems)
+
+
+# -- parameters (EL-015): every corpus number on a record traces to a verbatim quote ----------------
+
+#: A figure is a number not attached to a letter: the "1" in "F1" is not a figure, "1e-6" is one.
+_FIGURE = re.compile(r"(?<![A-Za-z\d.])\d+(?:\.\d+)?(?:e-?\d+)?(?![A-Za-z\d])")
+_EMPHASIS = re.compile(r"\*\*|(?<![\w*])\*(?!\s)|(?<!\s)\*(?![\w*])")
+
+
+def _strip_emphasis(text: str) -> str:
+    return _EMPHASIS.sub("", text)
+
+
+def _subsection(text: str, subsection: str) -> str | None:
+    """A subsection's text, from its heading to the next heading of the same level."""
+    pattern = _DEEP_DIVE_SUBSECTION.format(record_number=re.escape(subsection))
+    found = re.search(pattern, text, re.MULTILINE)
+    if found is None:
+        return None
+    level = len(re.match(r"#+", text[found.start():]).group(0))  # type: ignore[union-attr]
+    rest = text[found.end():]
+    end = re.search(rf"^#{{1,{level}}}\s", rest, re.MULTILINE)
+    return text[found.start(): found.end() + (end.start() if end else len(rest))]
+
+
+def _value_in_quote(value: object, quote: str) -> bool:
+    if isinstance(value, str):
+        return value in quote
+    figures = [float(f) for f in _FIGURE.findall(quote)]
+    if isinstance(value, tuple):
+        return all(float(end) in figures for end in value)
+    return float(value) in figures  # type: ignore[arg-type]
+
+
+def test_the_value_check_tells_a_figure_from_a_letter() -> None:
+    """EL-015: under a naive digit match a wrong min_token_f1 of 1 passes against "F1 ≥ 0.8"."""
+    assert _value_in_quote(0.8, "fix the threshold (F1 ≥ 0.8)")
+    assert not _value_in_quote(1, "fix the threshold (F1 ≥ 0.8)")
+    assert _value_in_quote(0.000001, "Use a float tolerance of 1e-6")
+    assert _value_in_quote(10, "Use a 10-second timeout")
+    assert not _value_in_quote(15, "Use a 10-second timeout")
+    assert _value_in_quote(1, "Amounts get numeric match within ₹1")
+
+
+def test_every_parameter_quote_and_value_resolves_in_the_corpus(
+    corpus_dir: Path, records: tuple[TechniqueRecord, ...]
+) -> None:
+    """The source_ref resolves, the quote is in that subsection, and the value is in the quote."""
+    require_corpus_files(corpus_dir)
+    problems: list[str] = []
+    texts: dict[str, str] = {}
+    for record in records:
+        for name, parameter in (record.parameters or {}).items():
+            where = f"{record.id}.parameters.{name}"
+            filename, _, subsection = parameter.source_ref.partition(" § ")
+            path = corpus_dir / filename
+            if not path.is_file():
+                problems.append(f"{where}: source_ref names {filename!r}, not a corpus file")
+                continue
+            texts.setdefault(filename, path.read_text(encoding="utf-8"))
+            body = _subsection(texts[filename], subsection)
+            if body is None:
+                problems.append(f"{where}: {filename} has no heading for {subsection!r}")
+                continue
+            if _strip_emphasis(parameter.quote) not in _strip_emphasis(body):
+                problems.append(f"{where}: the quote {parameter.quote!r} is not in {parameter.source_ref}")
+            if parameter.value is None:
+                continue  # Parameter.problems() already holds a null to supplied_by: grant
+            if not _value_in_quote(parameter.value, parameter.quote):
+                problems.append(f"{where}: the value {parameter.value!r} does not occur in its quote")
+    assert not problems, "\n".join(problems)
+
+
+def test_the_m1_inventory_is_the_sixteen_entries_el015_lists(records: tuple[TechniqueRecord, ...]) -> None:
+    inventoried = {r.id: sorted(r.parameters) for r in records if r.parameters is not None}
+    assert inventoried == {
+        "A1_execution_based": ["float_tolerance", "max_mutant_pass_rate", "row_cap", "rupee_rounding", "timeout"],
+        "A2_end_state_verification": ["idempotency_rerun_share", "max_claim_state_mismatch_rate"],
+        "A3_normalised_exact_match": [
+            "false_negative_audit_cadence", "false_negative_audit_size", "ifsc_pattern",
+            "max_false_negative_rate", "min_token_f1", "threshold_audit_size",
+        ],
+        "A5_schema_field_scoring": ["amount_tolerance", "date_format", "min_name_token_f1"],
+    }

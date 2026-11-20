@@ -75,6 +75,7 @@ J1_constraint_filter_smoke:
     residency), then run a tiny domain test; a 50-item smoke test catches
     disqualifying failures and not small differences, because its margin is
     ±14 points - eliminate on disqualifying failures only, and do not rank
+  parameters: null
   source_ref: J-choosing-a-model.md § J1
   extraction_notes: >-
     CLAUDE.md section 4 calls this "benchmarks as filter". `{smoke_items: 50}`
@@ -118,6 +119,7 @@ J2_full_domain_eval:
     paired comparison on the same 300-500 items with CIs, plus 100 human
     preference pairs in both orders for the top 2; at n = 400 with a paired
     design you can resolve differences of about 3 points
+  parameters: null
   source_ref: J-choosing-a-model.md § J2
   extraction_notes: >-
     CLAUDE.md section 4 calls this "own-data eval". "300-500 items" is a range
@@ -163,6 +165,7 @@ J3_cost_quality_pareto:
     plot score against ₹ per 1,000 tasks, and treat models inside the best
     model's CI as equivalent; among equivalent models choose the cheapest -
     if you can't show a quality difference, pay for the cheaper model
+  parameters: null
   source_ref: J-choosing-a-model.md § J3
   extraction_notes: >-
     S12 flagged that this record depends on a CI it does not produce, and
@@ -210,6 +213,7 @@ J4_same_harness:
     yourself on one harness with identical settings; 5-shot CoT against 0-shot
     direct can move a score by 5-10 points, which is more than the difference
     between the models
+  parameters: null
   source_ref: J-choosing-a-model.md § J4
   extraction_notes: >-
     Typed `procedure` per the ticket, although the row reads as a constraint on
@@ -254,6 +258,7 @@ J5_replicate_vendor_claim:
     run the vendor's model on your own private 100-200 item held-out set with
     your grader, and report Wilson CIs by slice; the worst slice decides, not
     the average
+  parameters: null
   source_ref: J-choosing-a-model.md § J5
   extraction_notes: >-
     "100-200 item held-out set" is a range and is NOT recorded in requires,

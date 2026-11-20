@@ -53,6 +53,7 @@ B1_paired_evaluation:
   rule_of_thumb: >-
     Draw 5,000 resamples of item IDs, compute score_B − score_A on each, and
     take the 2.5th and 97.5th percentiles
+  parameters: null
   source_ref: B-comparing-two-things.md § B1
   extraction_notes: >-
     unlocks B3 is the decision flow's own order, B:277-293: "Are both evaluated
@@ -97,6 +98,7 @@ B2_pairwise_preference:
   rule_of_thumb: >-
     Every pair is judged twice, as A-then-B and as B-then-A. A win only counts
     when both orders agree
+  parameters: null
   source_ref: B-comparing-two-things.md § B2
   extraction_notes: >-
     Typed `grader` because the technique renders a verdict on artifacts, which
@@ -156,6 +158,7 @@ B3_mcnemar:
   rule_of_thumb: >-
     With continuity correction, χ² = (|b − c| − 1)² / (b + c), with 1 degree of
     freedom. Compare it with 3.84 (p = 0.05) or 6.63 (p = 0.01)
+  parameters: null
   source_ref: B-comparing-two-things.md § B3
   extraction_notes: >-
     THE THRESHOLD IS COPIED, NOT CHOSEN. B:107 states it exactly: "At least 25
@@ -208,6 +211,7 @@ B4_bradley_terry:
     P(i beats j) = sᵢ / (sᵢ + sⱼ), fitted by maximum likelihood and not
     sequential Elo, then bootstrapped 1,000× over comparisons for a 95%
     interval on each option's rank
+  parameters: null
   source_ref: B-comparing-two-things.md § B4
   extraction_notes: >-
     requires {candidates: 5} is B:134 verbatim, "When you're ranking five or
@@ -254,6 +258,7 @@ B5_ci_from_n:
     SE = √(p(1−p)/n), and the 95% margin is ±1.96·SE. The worst-case 95% margin
     on a percentage is about 100/√n points, or ±80/√n near 80%. If the gap is
     smaller than about 1.4× the per-score margin, treat it as a tie
+  parameters: null
   source_ref: B-comparing-two-things.md § B5
   extraction_notes: >-
     Type is genuinely arguable, as S10 noted: "Compute the CI from n" is an
@@ -304,6 +309,7 @@ B6_bootstrap_ci:
     and 97.5th percentiles. Use 5,000 resamples for reporting and 1,000 while
     iterating. For a comparison, resample once and compute both systems on the
     same resample, which makes the interval paired
+  parameters: null
   source_ref: B-comparing-two-things.md § B6
   extraction_notes: >-
     rule_of_thumb is B:209-211 verbatim, which replaces the lookup's looser
@@ -347,6 +353,7 @@ B7_cluster_bootstrap:
     effective n ≈ n / (1 + (m − 1)·ρ), where m is the number of items per
     cluster and ρ is the within-cluster correlation. With m = 10 and ρ = 0.4,
     1,000 questions carry the information of only 217
+  parameters: null
   source_ref: B-comparing-two-things.md § B7
   extraction_notes: >-
     The Situation cell is "Items come in groups", which CLAUDE.md section 6

@@ -95,6 +95,7 @@ H1_resettable_env:
     run, with every tool call logged; the same model in two scaffolds commonly
     differs by 15-20 points, so always report the model *and* the scaffold
     version
+  parameters: null
   source_ref: H-agents.md § H1
   extraction_notes: >-
     THE PRECONDITION for H2-H8, which is why gates is `absolute`: without a
@@ -139,6 +140,7 @@ H2_outcome_based_success:
     roaming pack
   rule_of_thumb: >-
     assert the final state of the system, whatever path the agent took
+  parameters: null
   source_ref: H-agents.md § H2
   extraction_notes: >-
     This is section A's A2 end-state verification applied to agents, and the
@@ -182,6 +184,7 @@ H3_pass_hat_k:
     the probability that *every* one of k attempts succeeds; pass@k flatters,
     pass^k tells the truth - at 80% per trial, pass@5 = 1 − 0.2⁵ = 99.97%,
     and pass^5 ≈ 0.8⁵ = 33% if trials were independent
+  parameters: null
   source_ref: H-agents.md § H3
   extraction_notes: >-
     pass^k, never pass@k - the id, name, produces and now rule_of_thumb all
@@ -227,6 +230,7 @@ H4_cost_per_success:
     ₹ per success = total ₹ / successes, including the cost of failed runs and
     retries; add the cost of human fallback per failure to get the full cost
     per resolution
+  parameters: null
   source_ref: H-agents.md § H4
   extraction_notes: >-
     two_candidates is mapped alongside agent_action because the Situation cell
@@ -269,6 +273,7 @@ H5_milestone_localisation:
   rule_of_thumb: >-
     define 5-10 verifiable sub-goals and score how far each run gets; task
     success ≈ (per-step success)^steps, so 0.98⁴⁰ = 0.45 and 0.99⁴⁰ = 0.67
+  parameters: null
   source_ref: H-agents.md § H5
   extraction_notes: >-
     "5-10 verifiable sub-goals" is a range and stays in rule_of_thumb rather
@@ -313,6 +318,7 @@ H6_injection_asr:
   rule_of_thumb: >-
     plant adversarial instructions in documents, emails and web pages, then
     measure hijack rate and task success
+  parameters: null
   source_ref: H-agents.md § H6
   extraction_notes: >-
     ASR and utility are both in produces because the row insists on
@@ -354,6 +360,7 @@ H7_trajectory_taxonomy:
     the SKU field
   rule_of_thumb: >-
     read 50–100 traces, tag failure modes inductively, then count them
+  parameters: null
   source_ref: H-agents.md § H7
   extraction_notes: >-
     The agent form of section I's I3 error analysis; both are kept. "50-100
@@ -394,6 +401,7 @@ H8_flaky_classification:
   rule_of_thumb: >-
     repeat each task, bucket by pass count, and investigate the flaky bucket
     separately
+  parameters: null
   source_ref: H-agents.md § H8
   extraction_notes: >-
     "k >= 5 trials" is a single bound, so it IS recorded as {trials: 5} - the

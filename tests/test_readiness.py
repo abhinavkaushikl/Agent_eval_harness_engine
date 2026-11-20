@@ -42,6 +42,7 @@ def _record(requires: dict[str, Any], record_id: str = "C1_wilson_ci") -> Techni
         "worked_example": "1 item, 1 number",
         "domain_scenario": "**Testing**: a hand-built record",
         "rule_of_thumb": None,
+        "parameters": None,
         "source_ref": "hand-built, tests/test_readiness.py",
         "extraction_notes": None,
     }

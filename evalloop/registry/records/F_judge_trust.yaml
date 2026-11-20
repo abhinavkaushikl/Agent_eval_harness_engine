@@ -68,6 +68,7 @@ F1_gold_label_validation:
     Validate against 150-200 human gold labels before use. Report the
     confusion matrix plus the judge's recall on "fail" - that is the number
     that tells you whether it catches problems
+  parameters: null
   source_ref: F-trusting-your-grader.md § F1
   extraction_notes: >-
     THE LABEL COUNT IS 150-200. See this file's header for the two docs that
@@ -115,6 +116,7 @@ F2_cohens_kappa:
     Cohen's kappa = (p_o - p_e) / (1 - p_e). Bands: below 0.4 poor, 0.4-0.6
     moderate, 0.6-0.8 substantial, above 0.8 near-perfect. Use a grader only
     at 0.6 or above, and gate releases only at 0.8 or above
+  parameters: null
   source_ref: F-trusting-your-grader.md § F2
   extraction_notes: >-
     THE KAPPA THRESHOLDS ARE VERBATIM AND STATED TWICE: F:21 "kappa >= 0.6
@@ -161,6 +163,7 @@ F3_krippendorff_alpha:
     alpha = 1 - (observed disagreement / expected disagreement). alpha >=
     0.8 is reliable, 0.667-0.8 supports only tentative conclusions, and
     below 0.667 means rework the rubric before you scale labelling
+  parameters: null
   source_ref: F-trusting-your-grader.md § F3
   extraction_notes: >-
     Triggers on multiple_annotators, which is the member this row exists
@@ -204,6 +207,7 @@ F4_position_swap_consistency:
   rule_of_thumb: >-
     Position bias flips 10-30% of pairwise verdicts. Report the flip rate.
     Above 10-15%, the judge can't make this comparison reliably
+  parameters: null
   source_ref: F-trusting-your-grader.md § F4
   extraction_notes: >-
     THE FLIP-RATE CEILING IS NULL IN requires, DELIBERATELY, AND THIS
@@ -254,6 +258,7 @@ F5_cross_family_panel:
   rule_of_thumb: >-
     Use three judges from different model families (vendors) and take the
     majority vote per item. The panel's verdict replaces any single judge
+  parameters: null
   source_ref: F-trusting-your-grader.md § F5
   extraction_notes: >-
     THE CROSS-FAMILY CONSTRAINT, CONFIRMED AGAINST THE DEEP DIVE. Typed
@@ -304,6 +309,7 @@ F6_binary_criteria_rubric:
   rule_of_thumb: >-
     Plot the score histogram. If two adjacent values hold 75% or more of the
     mass, the scale has collapsed
+  parameters: null
   source_ref: F-trusting-your-grader.md § F6
   extraction_notes: >-
     FIRST ACTION, and the only F record where the diagnosis is a stated
@@ -348,6 +354,7 @@ F7_one_call_per_criterion:
   rule_of_thumb: >-
     Use one prompt per criterion. Batch items to save cost, but not
     criteria. Put the reasoning before the verdict
+  parameters: null
   source_ref: F-trusting-your-grader.md § F7
   extraction_notes: >-
     VOCABULARY GAP, unchanged by the deep dive and reported again: F7 is
@@ -388,6 +395,7 @@ F8_few_shot_from_disagreements:
     Sample 3 times at temperature about 0.7 and take the majority, or use
     temperature 0 plus a different example order each call. Stop when
     held-out agreement plateaus, usually after about 10 examples
+  parameters: null
   source_ref: F-trusting-your-grader.md § F8
   extraction_notes: >-
     Same vocabulary gap as F7: "Want better judge accuracy" has no
@@ -438,6 +446,7 @@ F9_fix_rubric_first:
     Run a calibration round: everyone labels the same 50 items, then goes
     through the disagreements together. Repeat until agreement is at least
     0.6 (at least 0.7 for high-stakes work). Two or three rounds is typical
+  parameters: null
   source_ref: F-trusting-your-grader.md § F9
   extraction_notes: >-
     Triggers on annotators_disagree, the member this row exists for. THIS IS

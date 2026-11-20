@@ -27,5 +27,6 @@ B3_mcnemar:
     p = 0.019 -> the new model is better
   domain_scenario: '**Insurance**: old vs new fraud-flag classifier on the same 500 motor claims'
   rule_of_thumb: b + c < 25 -> exact binomial instead
+  parameters: null
   source_ref: master lookup § B
   extraction_notes: null

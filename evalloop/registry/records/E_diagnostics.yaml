@@ -63,6 +63,7 @@ E1_per_item_diff:
   rule_of_thumb: >-
     If more than half the flipped items flipped for formatting reasons, the
     grader changed, not the model
+  parameters: null
   source_ref: E-when-a-number-looks-wrong.md § E1
   extraction_notes: >-
     FIRST ACTION (E:11, the symptom box): "Score jumped suddenly -> E1
@@ -109,6 +110,7 @@ E2_metric_outcome_check:
     Plot eval score against the KPI (CSAT, containment, escalation) across
     your last 6-10 releases. If the correlation r is below about 0.3, the
     eval isn't predicting outcomes
+  parameters: null
   source_ref: E-when-a-number-looks-wrong.md § E2
   extraction_notes: >-
     The row prescribes two checks (distribution comparison and
@@ -157,6 +159,7 @@ E3_length_controlled_win_rate:
   rule_of_thumb: >-
     If the mean length changed by more than about 20%, compute the
     length-controlled win rate before reporting
+  parameters: null
   source_ref: E-when-a-number-looks-wrong.md § E3
   extraction_notes: >-
     THE LENGTH-BIAS COMPANION EDGE IS LIVE. AGENT.md section 5 makes this a
@@ -207,6 +210,7 @@ E4_aa_baseline:
     A move inside +-2 SD of identical re-runs is noise. Measure that band
     before you investigate anything. Run A/A 3-5 times and compute the SD;
     the noise band is +-2 SD
+  parameters: null
   source_ref: E-when-a-number-looks-wrong.md § E4
   extraction_notes: >-
     FIRST ACTION (E:14): "Nothing changed, score moved -> E4 A/A noise
@@ -257,6 +261,7 @@ E5_harder_set:
   rule_of_thumb: >-
     Target 40-70% accuracy for the best current model. That's hard enough to
     spread candidates apart without being impossible
+  parameters: null
   source_ref: E-when-a-number-looks-wrong.md § E5
   extraction_notes: >-
     The one type call in E that is genuinely arguable. The Situation is the
@@ -303,6 +308,7 @@ E6_oracle_run:
   rule_of_thumb: >-
     Run the oracle before running any model. It should score 100%, or close
     to it with known exceptions; if it does not, the harness is broken
+  parameters: null
   source_ref: E-when-a-number-looks-wrong.md § E6
   extraction_notes: >-
     This is the infra-versus-capability distinction section H names as H-row
@@ -346,6 +352,7 @@ E7_contamination_check:
   rule_of_thumb: >-
     A paraphrase drop of more than 5 points means suspect memorisation. More
     than 10 points is near-certain
+  parameters: null
   source_ref: E-when-a-number-looks-wrong.md § E7
   extraction_notes: >-
     The Situation cell is benchmark_too_good; the data family's
@@ -390,6 +397,7 @@ E8_multi_benchmark_check:
   rule_of_thumb: >-
     Look at the ranks, not the scores. A model ranked 1st on one benchmark
     and 4th everywhere else is a specialist, not a leader
+  parameters: null
   source_ref: E-when-a-number-looks-wrong.md § E8
   extraction_notes: >-
     "3+" in the Use cell is a single lower bound, so it IS recorded as

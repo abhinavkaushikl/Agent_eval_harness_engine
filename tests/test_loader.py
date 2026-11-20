@@ -72,6 +72,7 @@ VALID_BODY: dict[str, str] = {
     "worked_example": "'500 claims: b = 40, c = 65, chi-square = 5.49, p = 0.019'",
     "domain_scenario": "null",
     "rule_of_thumb": "null",
+    "parameters": "null",
     "source_ref": "master lookup § B",
     "extraction_notes": "null",
 }
@@ -110,7 +111,7 @@ def _details(directory: Path) -> str:
 def test_body_fields_are_the_schema_fields_minus_id() -> None:
     """Derived, not re-typed: the loader and the schema cannot drift apart."""
     assert BODY_FIELDS == tuple(name for name in FIELD_NAMES if name != "id")
-    assert len(BODY_FIELDS) == 21
+    assert len(BODY_FIELDS) == 22
     assert "id" not in BODY_FIELDS
 
 
@@ -482,3 +483,31 @@ def test_the_fixture_tree_is_the_declared_one(broken_records_dir: Path) -> None:
         "C_statistics.yaml",
         "D_rare_events.yaml",
     ]
+
+
+# -- parameters (EL-015) ---------------------------------------------------------------------------
+
+
+def _entry(name: str, **keys: str) -> str:
+    base = {"value": "25", "unit": "pair", "role": "setting", "bound": "min", "metric": "null", "scope": "null",
+            "supplied_by": "corpus", "source_ref": "'B-comparing-two-things.md § B3'", "quote": "'25 discordant pairs'"}
+    base.update(keys)
+    return f"\n    {name}:" + "".join(f"\n      {k}: {v}" for k, v in base.items() if v != "<drop>")
+
+
+def test_a_parameter_block_loads_into_frozen_parameters(tmp_path: Path) -> None:
+    (record,) = load_records(_write_record(tmp_path, parameters=_entry("min_discordant_pairs")))
+    assert record.parameters is not None
+    entry = record.parameters["min_discordant_pairs"]
+    assert entry.value == 25 and entry.quote == "25 discordant pairs" and entry.bound is not None
+
+
+def test_every_broken_parameter_is_reported_at_once(tmp_path: Path) -> None:
+    text = (_entry("no_unit", unit="<drop>") + _entry("bad_role", role="ruler")
+            + _entry("grant_with_value", supplied_by="grant") + _entry("odd", colour="red"))
+    problems = [str(p) for p in _problems(_write_record(tmp_path, parameters=text))]
+    assert any("parameters.no_unit: unit: missing" in p for p in problems)
+    assert any("parameters.bad_role.role: unknown parameter role 'ruler'" in p for p in problems)
+    assert any("parameters.grant_with_value: value is null if and only if" in p for p in problems)
+    assert any("parameters.odd: unknown key 'colour'" in p for p in problems)
+    assert all("B3_mcnemar" in p for p in problems)
