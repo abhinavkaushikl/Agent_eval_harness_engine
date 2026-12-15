@@ -1,0 +1,9 @@
+{
+  "name": "evalloop-banner-assets",
+  "private": true,
+  "description": "Portable regenerator for the README banner and footer SVGs.",
+  "dependencies": {
+    "@fontsource/newsreader": "^5.1.0",
+    "@fontsource/dm-mono": "^5.1.0"
+  }
+}
